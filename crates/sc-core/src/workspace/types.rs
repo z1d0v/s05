@@ -6,6 +6,7 @@ use crate::app::AccountInfo;
 use crate::identity::truncate_account_id;
 use crate::media::{AttachmentInfo, UploadProgress};
 use crate::policy::{is_hidden_by_block, is_hidden_by_forget_cutoff, BlockWindow, ReactionInfo};
+use crate::profile::LinkedDevice;
 use crate::workspace::search::{compute_side_list_width, SearchState, UnreadDivider};
 
 /// How long the `New` unread divider remains visible after opening a chat.
@@ -26,6 +27,7 @@ pub enum SendStatus {
     Pending,
     Sending,
     Sent,
+    Read,
     Unknown,
     Failed,
 }
@@ -132,6 +134,8 @@ pub struct Conversation {
     pub messages: Vec<ChatMessage>,
     pub draft: String,
     pub anchor: TranscriptAnchor,
+    /// Monotonic uptime ms until which the remote contact's typing indicator stays visible.
+    pub peer_typing_until_ms: u64,
 }
 
 impl Conversation {
@@ -162,7 +166,15 @@ impl Conversation {
             messages: Vec::new(),
             draft: String::new(),
             anchor: TranscriptAnchor::default(),
+            peer_typing_until_ms: 0,
         }
+    }
+
+    pub fn is_peer_typing(&self, now_ms: u64) -> bool {
+        self.peer_typing_until_ms > now_ms
+            && !self.blocked
+            && !self.is_request
+            && !self.is_note_to_self
     }
 
     /// Display title enforcing `"Note to Self"` for self-chat everywhere.
@@ -283,7 +295,17 @@ pub struct WorkspaceState {
     /// Local timezone offset from UTC in seconds (e.g. `+3600` for UTC+1; `0` in deterministic tests).
     pub tz_offset_secs: i32,
     pub unread_divider: Option<UnreadDivider>,
+    pub terminal_focused: bool,
     pub notify_preview: bool,
+    pub typing_indicators: bool,
+    pub read_receipts: bool,
+    pub has_profile_photo: bool,
+    /// Local display-cache path to the user's own profile photo when downloaded/cached.
+    pub profile_photo_path: Option<String>,
+    /// Monotonic counter bumped whenever the own profile photo updates (invalidates Kitty cache).
+    pub profile_photo_rev: u64,
+    pub linked_devices: Vec<LinkedDevice>,
+    pub last_typing_sent_ms: u64,
     pub memory_only: bool,
     pub initial_chat_pending: bool,
     pub next_local_seq: u64,
@@ -311,7 +333,15 @@ impl WorkspaceState {
             wall_epoch_ms: 0,
             tz_offset_secs: 0,
             unread_divider: None,
+            terminal_focused: true,
             notify_preview: true,
+            typing_indicators: true,
+            read_receipts: true,
+            has_profile_photo: false,
+            profile_photo_path: None,
+            profile_photo_rev: 0,
+            linked_devices: Vec::new(),
+            last_typing_sent_ms: 0,
             memory_only: false,
             initial_chat_pending: false,
             next_local_seq: 1,

@@ -7,16 +7,21 @@ mod media_modals;
 mod modals;
 mod overlays;
 mod profile;
+mod profile_modals;
 
 pub use media_modals::{
     image_view_anchor, render_attach_modal, render_files_modal, render_image_modal,
     render_voice_modal,
 };
 pub use modals::{
-    render_confirm_contact, render_contact_card, render_expiry_menu, render_message_actions,
-    render_mute_menu, render_new_conversation, render_reaction_picker,
+    render_confirm_contact, render_contact_card, render_expiry_menu, render_forward_modal,
+    render_message_actions, render_mute_menu, render_new_conversation, render_reaction_picker,
 };
-pub use profile::{profile_qr_anchor, render_profile_body, PROFILE_QR_SCALE};
+pub use profile::{
+    profile_graphics_layout, profile_qr_anchor, render_profile_body, ProfileGraphicsLayout,
+    PROFILE_QR_SCALE,
+};
+pub use profile_modals::render_delete_network_confirm;
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};

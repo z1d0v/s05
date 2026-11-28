@@ -9,7 +9,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
-use sc_core::app::ContactConfirmKind;
+use sc_core::app::{ContactConfirmKind, ForwardState};
+use sc_core::forward::forward_targets;
 use sc_core::modals::message_action_items;
 use sc_core::policy::{EXPIRY_PRESETS, MUTE_PRESETS};
 use sc_core::workspace::WorkspaceState;
@@ -374,4 +375,44 @@ pub fn render_new_conversation(input: &str, p: Palette, area: Rect, frame: &mut 
         ]),
     ];
     render_card(Some("New conversation"), lines, p, area, frame);
+}
+
+/// Render the Forward message conversation picker (`f` in Message Actions).
+pub fn render_forward_modal(
+    ws: &WorkspaceState,
+    fwd: &ForwardState,
+    p: Palette,
+    area: Rect,
+    frame: &mut Frame<'_>,
+) {
+    let w = modal_inner_w(area);
+    let targets = forward_targets(ws);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let preview = if !fwd.text.is_empty() {
+        sanitize_display(&fwd.text)
+    } else if let Some(ref name) = fwd.filename {
+        format!("[file] {}", sanitize_display(name))
+    } else {
+        String::new()
+    };
+    if !preview.is_empty() {
+        let clipped: String = preview.chars().take(w.saturating_sub(2)).collect();
+        lines.push(Line::from(Span::styled(clipped, muted_style(p))));
+        lines.push(Line::from(""));
+    }
+    if targets.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "No active conversations.",
+            muted_style(p),
+        )));
+    } else {
+        let sel = fwd.selected.min(targets.len().saturating_sub(1));
+        let max_rows = (area.height as usize).saturating_sub(10).clamp(4, 14);
+        let start = sel.saturating_sub(max_rows.saturating_sub(1));
+        let end = (start + max_rows).min(targets.len());
+        for (idx, (_, title)) in targets.iter().enumerate().take(end).skip(start) {
+            lines.push(select_row(&sanitize_display(title), idx == sel, w, p));
+        }
+    }
+    render_card(Some("Forward to"), lines, p, area, frame);
 }

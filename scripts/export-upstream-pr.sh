@@ -13,7 +13,7 @@
 #   pr5  Recipient-store delivery proof & sync repair (0028, 0031, 0032, 0013, 0014)
 #   pr6  Disappearing messages wire support & unsend sync (0009, 0010, 0011)
 #   pr7  Message requests & outgoing profile name (0005, 0018, 0019, 0022, 0023)
-#   pr8  Forward-compatible unsupported placeholder & Protocol v1 reactions (0027, 0034)
+#   pr8  Forward-compatible unsupported placeholder, reactions, typing & receipts (0027, 0034, 0035)
 #   rfc  Contacts-config block windows & forget cutoff (0015, 0017, 0025)
 set -euo pipefail
 
@@ -37,7 +37,7 @@ case "$GROUP" in
   pr5) PATCHES=(0028 0031 0032 0013 0014) ;;
   pr6) PATCHES=(0009 0010 0011) ;;
   pr7) PATCHES=(0005 0018 0019 0022 0023) ;;
-  pr8) PATCHES=(0027 0034) ;;
+  pr8) PATCHES=(0027 0034 0035) ;;
   rfc) PATCHES=(0015 0017 0025) ;;
   *)
     echo "export-upstream-pr: unknown group '$GROUP' (expected pr1..pr8 or rfc)" >&2

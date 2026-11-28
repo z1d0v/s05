@@ -382,3 +382,53 @@ async fn listen_standalone(
     let _ = store.lock();
     exit_code
 }
+
+const SWARM_SYNC_WAIT: Duration = Duration::from_secs(8);
+const SYNC_SETTLE_INITIAL: Duration = Duration::from_millis(1200);
+const SYNC_SETTLE_EXTEND: Duration = Duration::from_millis(600);
+const SYNC_SETTLE_MAX: Duration = Duration::from_secs(3);
+
+/// Wait for standalone `session-client` to reach its swarm and settle incoming
+/// messages into `client.sqlite` before `list` or `read` queries the DB.
+pub async fn wait_for_network_sync(events: &mut tokio::sync::mpsc::Receiver<HelperEvent>) -> bool {
+    use std::io::IsTerminal;
+    let show_status = io::stderr().is_terminal();
+    if show_status {
+        eprint!("Syncing...");
+        let _ = io::stderr().flush();
+    }
+
+    let swarm_deadline = Instant::now() + SWARM_SYNC_WAIT;
+    let mut reached = false;
+    loop {
+        match tokio::time::timeout_at(swarm_deadline, events.recv()).await {
+            Ok(Some(HelperEvent::Swarm { reached: true, .. })) => {
+                reached = true;
+                break;
+            }
+            Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
+            Ok(Some(_)) => {}
+        }
+    }
+
+    if reached {
+        let now = Instant::now();
+        let max_end = now + SYNC_SETTLE_MAX;
+        let mut settle_end = (now + SYNC_SETTLE_INITIAL).min(max_end);
+        loop {
+            match tokio::time::timeout_at(settle_end, events.recv()).await {
+                Ok(Some(HelperEvent::Incoming(_) | HelperEvent::Convo { .. })) => {
+                    settle_end = (Instant::now() + SYNC_SETTLE_EXTEND).min(max_end);
+                }
+                Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
+                Ok(Some(_)) => {}
+            }
+        }
+    }
+
+    if show_status {
+        eprint!("\r\x1b[2K");
+        let _ = io::stderr().flush();
+    }
+    reached
+}

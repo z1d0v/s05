@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
-use sc_client::protocol::HelperCommand;
+use sc_client::protocol::{HelperCommand, HelperEvent};
 use sc_core::app::{AppState, Effect, Modal};
-use sc_core::profile::{PasswordPrompt, PHRASE_CLIPBOARD_CLEAR_SECS};
+use sc_core::profile::{LinkedDevice, PasswordPrompt, PHRASE_CLIPBOARD_CLEAR_SECS};
+use sc_core::send_state::{classify_send_outcome, SendProofInput};
+use sc_core::workspace::SendStatus;
 use sc_store::custody::CustodyError;
 use sc_store::identity::clean_display_name;
 use sc_store::mnemonic::encode_seed;
@@ -150,10 +152,91 @@ pub async fn execute_profile_effect(
             }
             None
         }
+        Effect::PersistTypingIndicators(enabled) => {
+            if let Some(store) = runner.open_store() {
+                let val = if enabled { "true" } else { "false" };
+                let _ = store.db.set_ui_state("typing_indicators", val);
+            }
+            None
+        }
+        Effect::PersistReadReceipts(enabled) => {
+            if let Some(store) = runner.open_store() {
+                let val = if enabled { "true" } else { "false" };
+                let _ = store.db.set_ui_state("read_receipts", val);
+            }
+            None
+        }
+        Effect::SetProfilePhoto { path } => {
+            let expanded = expand_tilde_path(&path);
+            let id = runner.next_cmd_id("photo-set");
+            if runner
+                .send_helper(&HelperCommand::SetProfilePhoto { id, path: expanded })
+                .await
+                .is_err()
+            {
+                state.notice = Some("Helper offline — could not upload profile photo.".to_string());
+            }
+            None
+        }
+        Effect::RemoveProfilePhoto => {
+            let id = runner.next_cmd_id("photo-rm");
+            if runner
+                .send_helper(&HelperCommand::RemoveProfilePhoto { id })
+                .await
+                .is_err()
+            {
+                state.notice = Some("Helper offline — could not remove profile photo.".to_string());
+            }
+            None
+        }
+        Effect::FetchLinkedDevices => {
+            let id = runner.next_cmd_id("devices");
+            if runner
+                .send_helper(&HelperCommand::ListDevices { id })
+                .await
+                .is_err()
+            {
+                state.notice = Some("Helper offline — linked devices unavailable.".to_string());
+            }
+            None
+        }
+        Effect::SendTyping { chat_id, typing } => {
+            let _ = runner
+                .send_helper(&HelperCommand::SendTyping {
+                    who: chat_id,
+                    typing,
+                })
+                .await;
+            None
+        }
+        Effect::SendReadReceipt {
+            chat_id,
+            timestamps,
+        } => {
+            if !timestamps.is_empty() {
+                let _ = runner
+                    .send_helper(&HelperCommand::SendReadReceipt {
+                        who: chat_id,
+                        timestamps,
+                    })
+                    .await;
+            }
+            None
+        }
         Effect::PersistTheme(theme) => {
             runner.mark_theme_modified();
             if let Some(store) = runner.open_store() {
                 let _ = store.db.set_ui_state("theme", theme.as_str());
+            }
+            None
+        }
+        Effect::DeleteAccountNetwork => {
+            let id = runner.next_cmd_id("del-net");
+            if let Err(err) = runner
+                .send_helper(&HelperCommand::DeleteAccountNetwork { id })
+                .await
+            {
+                state.notice = Some(err);
             }
             None
         }
@@ -168,4 +251,148 @@ fn reopen_current_prompt(state: &mut AppState, removing: bool) {
             input: Zeroizing::new(String::new()),
         });
     }
+}
+
+fn expand_tilde_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME") {
+            return format!("{home}/{rest}");
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Apply helper events for profile photos, linked devices, typing indicators, and read receipts.
+pub fn apply_presence_and_profile_event(state: &mut AppState, event: HelperEvent) {
+    match event {
+        HelperEvent::Profile {
+            has_photo,
+            photo_path,
+            ..
+        } => {
+            if let Some(ws) = state.workspace_mut() {
+                if let Some(has) = has_photo {
+                    ws.has_profile_photo = has;
+                    if !has {
+                        ws.profile_photo_path = None;
+                        ws.profile_photo_rev = ws.profile_photo_rev.wrapping_add(1);
+                    }
+                }
+                if let Some(path) = photo_path {
+                    ws.has_profile_photo = true;
+                    ws.profile_photo_path = Some(path);
+                    ws.profile_photo_rev = ws.profile_photo_rev.wrapping_add(1);
+                }
+            }
+        }
+        HelperEvent::PhotoSet {
+            ok,
+            has_photo,
+            photo_path,
+            error,
+            ..
+        } => {
+            if ok {
+                if let Some(ws) = state.workspace_mut() {
+                    ws.has_profile_photo = has_photo;
+                    ws.profile_photo_path = if has_photo { photo_path } else { None };
+                    ws.profile_photo_rev = ws.profile_photo_rev.wrapping_add(1);
+                }
+                state.notice = Some(if has_photo {
+                    "Profile photo updated".to_string()
+                } else {
+                    "Profile photo removed".to_string()
+                });
+            } else {
+                state.notice =
+                    Some(error.unwrap_or_else(|| "Could not update profile photo.".to_string()));
+            }
+        }
+        HelperEvent::Devices {
+            ok, devices, error, ..
+        } => {
+            if ok {
+                if let Some(ws) = state.workspace_mut() {
+                    ws.linked_devices = devices
+                        .into_iter()
+                        .map(|d| LinkedDevice {
+                            id: d.id,
+                            device_type: d.device_type,
+                            description: d.description,
+                            version: d.version,
+                            current: d.current,
+                            state: d.state,
+                            timestamp: d.timestamp,
+                        })
+                        .collect();
+                }
+                if state
+                    .notice
+                    .as_deref()
+                    .is_some_and(|n| n.starts_with("Refreshing linked devices"))
+                {
+                    state.notice = None;
+                }
+            } else if let Some(err) = error {
+                state.notice = Some(err);
+            }
+        }
+        HelperEvent::Typing { from, typing, .. } => {
+            if let Some(ws) = state.workspace_mut() {
+                ws.apply_typing_indicator(&from, typing);
+            }
+        }
+        HelperEvent::Send(ev) => {
+            let status = classify_send_outcome(&SendProofInput {
+                accepted: ev.accepted,
+                stored: ev.stored,
+                unknown: ev.unknown,
+                state: &ev.state,
+                error: ev.error.as_deref(),
+            });
+            if let Some(ws) = state.workspace_mut() {
+                if let Some(notice) = ws.apply_send_outcome(
+                    &ev.id,
+                    ev.library_id,
+                    ev.hash,
+                    status,
+                    ev.error.as_deref(),
+                ) {
+                    state.notice = Some(notice);
+                } else if status == SendStatus::Sent {
+                    state.notice = None;
+                }
+            }
+        }
+        HelperEvent::ReadReceipt { from, timestamps } => {
+            if let Some(ws) = state.workspace_mut() {
+                ws.apply_read_receipt(&from, &timestamps);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Finish a `DeleteAccountNetwork` reply by unlinking the local store on success.
+/// Returns `true` when the local store was unlinked and the helper was shut down.
+pub async fn finish_account_network_delete(
+    runner: &mut EffectRunner,
+    contact_retries: &mut crate::contact_retry::ContactRetrySupervisor,
+    media: &mut crate::media_effects::MediaRuntime,
+    state: &mut AppState,
+    ok: bool,
+    error: Option<String>,
+) -> bool {
+    if !ok {
+        state.notice = Some(
+            error.unwrap_or_else(|| "Could not delete account from Session network".to_string()),
+        );
+        return false;
+    }
+    let _ = runner
+        .execute(contact_retries, media, state, vec![Effect::UnlinkDevice])
+        .await;
+    state.notice = Some("Account deleted from Session network and this device".to_string());
+    true
 }

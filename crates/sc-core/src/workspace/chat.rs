@@ -15,10 +15,11 @@ pub(super) fn handle_composer_key(
         GateKey::Esc => {
             if ws.reply_to.is_some() {
                 ws.reply_to = None;
+                Vec::new()
             } else {
                 ws.composing = false;
+                ws.maybe_emit_typing(false)
             }
-            Vec::new()
         }
         GateKey::Backspace => {
             if let Some(chat) = ws.active_conversation_mut() {
@@ -65,6 +66,7 @@ pub(super) fn handle_composer_key(
             let Some(chat) = ws.conversations.get_mut(chat_idx) else {
                 return Vec::new();
             };
+            ws.last_typing_sent_ms = 0;
             chat.draft.clear();
             let local_id = format!("local-{seq}");
             let attempt_id = local_id.clone();

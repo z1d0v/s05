@@ -1108,11 +1108,11 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sc-cli"
-version = "0.9.1"
+version = "0.9.2"
 
 [[package]]
 name = "sc-client"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "command-fds",
  "sc-store",
@@ -1125,14 +1125,14 @@ dependencies = [
 
 [[package]]
 name = "sc-core"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "zeroize",
 ]
 
 [[package]]
 name = "sc-store"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "aes",
  "argon2",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "sc-ui"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "crc32fast",
  "ratatui",
@@ -1233,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "session-cli"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "crossterm",
  "ratatui",

@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 pub use crate::effect::Effect;
 use crate::field_gate::{route_field_key, FieldKind, GateDecision, GateKey};
+pub use crate::forward::ForwardState;
 use crate::identity::truncate_account_id;
 use crate::media::{AttachStage, FilesPane};
 use crate::modals::{handle_modal_key, insert_into_modal, paste_into_modal};
@@ -48,6 +49,10 @@ pub enum Modal {
     UnlinkConfirm {
         input: String,
     },
+    DeleteNetworkConfirm {
+        input: String,
+    },
+    ForwardMessage(ForwardState),
     Help {
         section: usize,
         scroll: usize,
@@ -143,6 +148,7 @@ pub enum InputEvent {
     Key(GateKey),
     Paste(Zeroizing<String>),
     Resize(u16, u16),
+    Focus(bool),
     /// Monotonic uptime ms + wall-clock Unix epoch ms.
     Tick {
         now_ms: u64,
@@ -156,6 +162,7 @@ impl fmt::Debug for InputEvent {
             Self::Key(k) => f.debug_tuple("Key").field(k).finish(),
             Self::Paste(_) => f.debug_tuple("Paste").field(&"[REDACTED]").finish(),
             Self::Resize(w, h) => f.debug_tuple("Resize").field(w).field(h).finish(),
+            Self::Focus(on) => f.debug_tuple("Focus").field(on).finish(),
             Self::Tick {
                 now_ms,
                 wall_epoch_ms,
@@ -171,16 +178,7 @@ impl fmt::Debug for InputEvent {
 /// How long transient top-navbar notices remain visible before auto-clearing (5 seconds).
 pub const NOTICE_TTL_MS: u64 = 5_000;
 
-/// Enforce the rule that single-sentence navbar notices do not end with a trailing `.`.
-pub fn normalize_notice(text: &str) -> String {
-    let trimmed = text.trim();
-    if let Some(stripped) = trimmed.strip_suffix('.') {
-        if !stripped.contains(". ") {
-            return stripped.to_string();
-        }
-    }
-    trimmed.to_string()
-}
+pub use crate::forward::normalize_notice;
 
 /// Complete application state rendered by `sc-ui`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,7 +254,9 @@ impl AppState {
     /// Active text field (if any), enforced centrally by `sc_core::field_gate`.
     pub fn active_field(&self) -> Option<FieldKind> {
         match &self.modal {
-            Some(Modal::UnlinkConfirm { .. }) => return Some(FieldKind::Unlink),
+            Some(Modal::UnlinkConfirm { .. } | Modal::DeleteNetworkConfirm { .. }) => {
+                return Some(FieldKind::Unlink);
+            }
             Some(Modal::Help {
                 searching: true, ..
             }) => return Some(FieldKind::Search),
@@ -300,8 +300,12 @@ impl AppState {
             Some(Modal::VoiceRecord { .. }) => return "voice note".to_string(),
             Some(Modal::ImageView { .. }) => return "image".to_string(),
             Some(Modal::ReactionPicker { .. }) => return "react".to_string(),
-            Some(Modal::Profile(_)) => return "profile".to_string(),
-            Some(Modal::UnlinkConfirm { .. }) => return "profile".to_string(),
+            Some(Modal::ForwardMessage(_)) => return "forward".to_string(),
+            Some(
+                Modal::Profile(_)
+                | Modal::UnlinkConfirm { .. }
+                | Modal::DeleteNetworkConfirm { .. },
+            ) => return "profile".to_string(),
             _ => {}
         }
         match &self.mode {
@@ -311,18 +315,7 @@ impl AppState {
     }
 }
 
-/// Clean pasted text into a single line with control characters stripped.
-pub(crate) fn clean_paste_line(text: &str) -> Zeroizing<String> {
-    Zeroizing::new(
-        text.chars()
-            .map(|c| match c {
-                '\n' | '\r' | '\t' => ' ',
-                other => other,
-            })
-            .filter(|c| !c.is_control())
-            .collect::<String>(),
-    )
-}
+pub(crate) use crate::forward::clean_paste_line;
 
 /// Pure state transition function (`state + event -> effects`).
 pub fn update(state: &mut AppState, event: InputEvent) -> Vec<Effect> {
@@ -370,6 +363,13 @@ pub fn update(state: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 ws.tick(now_ms, wall_epoch_ms);
             }
             Vec::new()
+        }
+        InputEvent::Focus(focused) => {
+            let modal_open = state.modal.is_some();
+            state
+                .workspace_mut()
+                .map(|ws| ws.on_focus_change(focused, modal_open))
+                .unwrap_or_default()
         }
         InputEvent::Paste(text) => handle_paste(state, &text),
         InputEvent::Key(key) => handle_key(state, key),

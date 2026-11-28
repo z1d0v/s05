@@ -281,6 +281,7 @@ pub fn collect_files_for_chat(chat: &Conversation) -> (Vec<FilesItem>, Vec<Files
                         }
                     }
                     Some(SendStatus::Sent) => "sent".to_string(),
+                    Some(SendStatus::Read) => "read".to_string(),
                     Some(SendStatus::Unknown) => "unknown".to_string(),
                     Some(SendStatus::Failed) => "failed".to_string(),
                     None => "sent".to_string(),

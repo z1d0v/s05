@@ -94,8 +94,18 @@ pub(crate) fn spawn_input_reader(
         while !stop.load(Ordering::Relaxed) {
             match event::poll(Duration::from_millis(50)) {
                 Ok(true) => match event::read() {
-                    Ok(Event::FocusGained) => focused.store(true, Ordering::Relaxed),
-                    Ok(Event::FocusLost) => focused.store(false, Ordering::Relaxed),
+                    Ok(Event::FocusGained) => {
+                        focused.store(true, Ordering::Relaxed);
+                        if term_tx.blocking_send(InputEvent::Focus(true)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(Event::FocusLost) => {
+                        focused.store(false, Ordering::Relaxed);
+                        if term_tx.blocking_send(InputEvent::Focus(false)).is_err() {
+                            break;
+                        }
+                    }
                     Ok(ev) => {
                         if let Some(mapped) = translate_event(ev) {
                             if term_tx.blocking_send(mapped).is_err() {

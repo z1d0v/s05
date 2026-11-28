@@ -9,37 +9,42 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use sc_core::app::{AppState, Modal};
-use sc_core::profile::{PasswordPrompt, ProfileState};
+use sc_core::profile::ProfileState;
 use sc_core::theme::Theme;
 use sc_core::workspace::WorkspaceState;
 
+use super::profile_modals::{
+    render_linked_devices_card, render_password_prompt_card, render_photo_prompt_card,
+};
 use crate::layout::{wrap_draft, wrap_words};
 use crate::qr::{QrMatrix, QR_QUIET_MODULES};
-use crate::render::{
-    bg_style, chrome_border_style, dim_backdrop, green_style, message_style, muted_style,
-    render_card, row_highlight_style,
-};
+use crate::render::{bg_style, chrome_border_style, dim_backdrop, green_style, muted_style};
 use crate::sanitize_display;
 use crate::theme::{palette, Palette};
 use crate::workspace::compute_workspace_layout;
 
-/// Pixel scale for native 1:1 square Kitty PNG QR codes (`37 * 6 = 222x222 px`).
+/// Fallback pixel scale for native 1:1 square Kitty PNG QR codes (`37 * 6 = 222x222 px`).
 pub const PROFILE_QR_SCALE: usize = 6;
-
-/// Blank rows reserved inside Profile when rendering a pixel-exact Kitty PNG QR.
+const COMPACT_QR_SCALE: usize = 5;
 const INLINE_QR_RESERVED_ROWS: usize = 13;
-
-/// Minimum visible rows required inside the Profile viewport to draw the inline Kitty QR.
 const INLINE_QR_MIN_VISIBLE_ROWS: usize = 12;
+const RAIL_LARGE_COLS: usize = 26;
+const RAIL_LARGE_ROWS: usize = 13;
+const RAIL_COMPACT_COLS: usize = 22;
+const RAIL_COMPACT_ROWS: usize = 11;
+const RAIL_STACK_GAP_ROWS: usize = 1;
+const RAIL_SIDE_GAP: usize = 4;
+const MIN_TEXT_COL_W: usize = 34;
 
-/// Columns reserved on the right for the native 222x222 px Kitty PNG QR (~25 cols + margin).
-const INLINE_QR_COL_W: usize = 28;
-
-/// Horizontal gap between the Profile text fields and the top-right QR column.
-const QR_SIDE_GAP: usize = 4;
-
-/// Minimum width for the left text column when placing the QR code beside it.
-const MIN_LEFT_TEXT_W: usize = 34;
+/// 1-based terminal placement for the square Profile avatar and Account ID QR code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileGraphicsLayout {
+    pub avatar_anchor: Option<(u16, u16)>,
+    pub qr_anchor: (u16, u16),
+    pub slot_cols: u16,
+    pub slot_rows: u16,
+    pub fallback_scale: usize,
+}
 
 fn label_style(p: Palette) -> Style {
     let s = Style::default().fg(p.contact_name);
@@ -49,53 +54,86 @@ fn label_style(p: Palette) -> Style {
     }
 }
 
-enum QrLayoutMode {
-    /// QR sits in the top-right beside the Profile text fields (`left_w`, `qr_w`, `quiet`).
-    SideBySide {
-        left_w: usize,
-        qr_w: usize,
+enum ProfileLayoutMode {
+    LeftRail {
+        rail_w: usize,
+        text_w: usize,
         quiet: usize,
+        slot_rows: usize,
+        show_avatar: bool,
+        fallback_scale: usize,
     },
-    /// Not enough rows or columns for side-by-side: stack QR directly below Account ID.
     Stacked,
 }
 
-fn choose_qr_layout(
+fn choose_profile_layout(
     qr: Option<&QrMatrix>,
     inline_graphics: bool,
+    has_avatar_file: bool,
     width: usize,
     view_h: usize,
-) -> QrLayoutMode {
+) -> ProfileLayoutMode {
     let Some(qr) = qr else {
-        return QrLayoutMode::Stacked;
+        return ProfileLayoutMode::Stacked;
     };
+    let make_rail =
+        |rail_w, quiet, slot_rows, show_avatar, fallback_scale| ProfileLayoutMode::LeftRail {
+            rail_w,
+            text_w: width - RAIL_SIDE_GAP - rail_w,
+            quiet,
+            slot_rows,
+            show_avatar,
+            fallback_scale,
+        };
     if inline_graphics {
-        let qr_w = INLINE_QR_COL_W;
-        if width >= MIN_LEFT_TEXT_W + QR_SIDE_GAP + qr_w && view_h >= INLINE_QR_MIN_VISIBLE_ROWS {
-            return QrLayoutMode::SideBySide {
-                left_w: width - QR_SIDE_GAP - qr_w,
-                qr_w,
-                quiet: QR_QUIET_MODULES,
-            };
+        let min_w = |cols| cols + RAIL_SIDE_GAP + MIN_TEXT_COL_W;
+        if has_avatar_file
+            && width >= min_w(RAIL_LARGE_COLS)
+            && view_h >= RAIL_LARGE_ROWS * 2 + RAIL_STACK_GAP_ROWS
+        {
+            return make_rail(
+                RAIL_LARGE_COLS,
+                QR_QUIET_MODULES,
+                RAIL_LARGE_ROWS,
+                true,
+                PROFILE_QR_SCALE,
+            );
         }
-        return QrLayoutMode::Stacked;
+        if has_avatar_file
+            && width >= min_w(RAIL_COMPACT_COLS)
+            && view_h >= RAIL_COMPACT_ROWS * 2 + RAIL_STACK_GAP_ROWS
+        {
+            return make_rail(
+                RAIL_COMPACT_COLS,
+                QR_QUIET_MODULES,
+                RAIL_COMPACT_ROWS,
+                true,
+                COMPACT_QR_SCALE,
+            );
+        }
+        if width >= min_w(RAIL_LARGE_COLS) && view_h >= INLINE_QR_MIN_VISIBLE_ROWS {
+            return make_rail(
+                RAIL_LARGE_COLS,
+                QR_QUIET_MODULES,
+                RAIL_LARGE_ROWS.min(view_h),
+                false,
+                PROFILE_QR_SCALE,
+            );
+        }
+        return ProfileLayoutMode::Stacked;
     }
 
-    let quiet = if width >= MIN_LEFT_TEXT_W + QR_SIDE_GAP + qr.size + QR_QUIET_MODULES * 2 {
+    let quiet = if width >= MIN_TEXT_COL_W + RAIL_SIDE_GAP + qr.size + QR_QUIET_MODULES * 2 {
         QR_QUIET_MODULES
     } else {
         1
     };
     let qr_w = qr.size + quiet * 2;
     let qr_h = qr_w.div_ceil(2);
-    if width >= MIN_LEFT_TEXT_W + QR_SIDE_GAP + qr_w && view_h >= qr_h {
-        QrLayoutMode::SideBySide {
-            left_w: width - QR_SIDE_GAP - qr_w,
-            qr_w,
-            quiet,
-        }
+    if width >= MIN_TEXT_COL_W + RAIL_SIDE_GAP + qr_w && view_h >= qr_h {
+        make_rail(qr_w, quiet, qr_h, false, PROFILE_QR_SCALE)
     } else {
-        QrLayoutMode::Stacked
+        ProfileLayoutMode::Stacked
     }
 }
 
@@ -219,6 +257,39 @@ fn build_profile_lines(
     };
     lines.push(Line::from(Span::styled(notify_label, muted_style(p))));
 
+    // Profile Photo
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled("Profile Photo", label_style(p))));
+    let photo_label = if ws.has_profile_photo {
+        "set (a to change or remove)"
+    } else {
+        "none (a to upload)"
+    };
+    lines.push(Line::from(Span::styled(photo_label, muted_style(p))));
+
+    // Typing Indicators & Read Receipts
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Typing Indicators · Read Receipts",
+        label_style(p),
+    )));
+    let presence_label = format!(
+        "typing: {} · read receipts: {}",
+        if ws.typing_indicators { "on" } else { "off" },
+        if ws.read_receipts { "on" } else { "off" },
+    );
+    lines.push(Line::from(Span::styled(presence_label, muted_style(p))));
+
+    // Linked Devices
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled("Linked Devices", label_style(p))));
+    let dev_label = if ws.linked_devices.is_empty() {
+        "d to view devices".to_string()
+    } else {
+        format!("{} device(s) · d to view", ws.linked_devices.len())
+    };
+    lines.push(Line::from(Span::styled(dev_label, muted_style(p))));
+
     // Theme
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled("Theme", label_style(p))));
@@ -228,15 +299,23 @@ fn build_profile_lines(
         Theme::Adaptive => "Adaptive",
     };
     lines.push(Line::from(Span::styled(theme_label, muted_style(p))));
+
+    // Account data management
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled("Account Data", label_style(p))));
+    lines.push(Line::from(Span::styled(
+        "u to unlink this device · X to delete from network",
+        muted_style(p),
+    )));
     lines.push(Line::from(""));
 
     (lines, qr_start_line)
 }
 
-/// Compute the 1-based terminal cursor anchor `(col, row)` where the native-pixel
-/// Kitty PNG QR image should be drawn for the active Profile screen, or `None` if
-/// Profile is closed, covered by a password modal, scrolled out of bounds, or too narrow.
-pub fn profile_qr_anchor(state: &AppState, area: Rect) -> Option<(u16, u16)> {
+/// Compute the 1-based terminal placement for the square Profile avatar (when set
+/// and room allows) and square Account ID QR code, or `None` if Profile is closed,
+/// covered by a modal card, scrolled out of bounds, or too narrow.
+pub fn profile_graphics_layout(state: &AppState, area: Rect) -> Option<ProfileGraphicsLayout> {
     if !state.inline_graphics || area.width < 20 || area.height < 8 {
         return None;
     }
@@ -244,7 +323,7 @@ pub fn profile_qr_anchor(state: &AppState, area: Rect) -> Option<(u16, u16)> {
     let Some(Modal::Profile(prof)) = &state.modal else {
         return None;
     };
-    if prof.password_prompt.is_some() {
+    if prof.password_prompt.is_some() || prof.photo_prompt.is_some() || prof.viewing_devices {
         return None;
     }
 
@@ -258,14 +337,32 @@ pub fn profile_qr_anchor(state: &AppState, area: Rect) -> Option<(u16, u16)> {
     let width = parts[0].width as usize;
     let view_h = parts[0].height as usize;
     let qr = QrMatrix::encode_account_id(&ws.account.session_id)?;
-    match choose_qr_layout(Some(&qr), true, width, view_h) {
-        QrLayoutMode::SideBySide { qr_w, .. } => {
-            let qr_x = parts[0].x.saturating_add((width - qr_w) as u16);
-            let col = qr_x.saturating_add(1);
-            let row = parts[0].y.saturating_add(1);
-            Some((col, row))
+    let has_avatar = ws.profile_photo_path.is_some();
+    match choose_profile_layout(Some(&qr), true, has_avatar, width, view_h) {
+        ProfileLayoutMode::LeftRail {
+            rail_w,
+            slot_rows,
+            show_avatar,
+            fallback_scale,
+            ..
+        } => {
+            let col = parts[0].x.saturating_add(1);
+            let top_row = parts[0].y.saturating_add(1);
+            let (avatar_anchor, qr_anchor) = if show_avatar {
+                let qr_row = top_row.saturating_add((slot_rows + RAIL_STACK_GAP_ROWS) as u16);
+                (Some((col, top_row)), (col, qr_row))
+            } else {
+                (None, (col, top_row))
+            };
+            Some(ProfileGraphicsLayout {
+                avatar_anchor,
+                qr_anchor,
+                slot_cols: rail_w as u16,
+                slot_rows: slot_rows as u16,
+                fallback_scale,
+            })
         }
-        QrLayoutMode::Stacked => {
+        ProfileLayoutMode::Stacked => {
             let (lines, qr_start_opt) =
                 build_profile_lines(state.theme, ws, prof, true, true, Some(&qr), p, width);
             let qr_start = qr_start_opt?;
@@ -279,12 +376,23 @@ pub fn profile_qr_anchor(state: &AppState, area: Rect) -> Option<(u16, u16)> {
                     .y
                     .saturating_add((qr_start - start) as u16)
                     .saturating_add(1);
-                Some((col, row))
+                Some(ProfileGraphicsLayout {
+                    avatar_anchor: None,
+                    qr_anchor: (col, row),
+                    slot_cols: RAIL_LARGE_COLS as u16,
+                    slot_rows: INLINE_QR_RESERVED_ROWS as u16,
+                    fallback_scale: PROFILE_QR_SCALE,
+                })
             } else {
                 None
             }
         }
     }
+}
+
+/// Convenience wrapper returning just the 1-based `(col, row)` QR anchor on Profile.
+pub fn profile_qr_anchor(state: &AppState, area: Rect) -> Option<(u16, u16)> {
+    profile_graphics_layout(state, area).map(|g| g.qr_anchor)
 }
 
 /// Render the scrollable Profile body + bottom rule (positioned strictly above the footer).
@@ -305,13 +413,25 @@ pub fn render_profile_body(
     let width = parts[0].width as usize;
     let view_h = parts[0].height as usize;
     let qr = QrMatrix::encode_account_id(&ws.account.session_id);
+    let has_avatar = ws.profile_photo_path.is_some();
 
-    match choose_qr_layout(qr.as_ref(), inline_graphics, width, view_h) {
-        QrLayoutMode::SideBySide {
-            left_w,
-            qr_w,
+    match choose_profile_layout(qr.as_ref(), inline_graphics, has_avatar, width, view_h) {
+        ProfileLayoutMode::LeftRail {
+            rail_w,
+            text_w,
             quiet,
+            ..
         } => {
+            if !inline_graphics {
+                if let Some(ref qr_mat) = qr {
+                    let qr_rect = Rect::new(parts[0].x, parts[0].y, rail_w as u16, parts[0].height);
+                    frame.render_widget(
+                        Paragraph::new(qr_mat.to_halfblock_lines(quiet)).style(bg_style(p)),
+                        qr_rect,
+                    );
+                }
+            }
+
             let (lines, _) = build_profile_lines(
                 theme,
                 ws,
@@ -320,29 +440,19 @@ pub fn render_profile_body(
                 false,
                 qr.as_ref(),
                 p,
-                left_w,
+                text_w,
             );
             let max_scroll = lines.len().saturating_sub(view_h);
             let start = prof.scroll.min(max_scroll);
             let end = (start + view_h).min(lines.len());
-            let left_rect = Rect::new(parts[0].x, parts[0].y, left_w as u16, parts[0].height);
+            let text_x = parts[0].x.saturating_add((rail_w + RAIL_SIDE_GAP) as u16);
+            let text_rect = Rect::new(text_x, parts[0].y, text_w as u16, parts[0].height);
             frame.render_widget(
                 Paragraph::new(lines[start..end].to_vec()).style(bg_style(p)),
-                left_rect,
+                text_rect,
             );
-
-            if !inline_graphics {
-                if let Some(ref qr_mat) = qr {
-                    let qr_x = parts[0].x.saturating_add((width - qr_w) as u16);
-                    let qr_rect = Rect::new(qr_x, parts[0].y, qr_w as u16, parts[0].height);
-                    frame.render_widget(
-                        Paragraph::new(qr_mat.to_halfblock_lines(quiet)).style(bg_style(p)),
-                        qr_rect,
-                    );
-                }
-            }
         }
-        QrLayoutMode::Stacked => {
+        ProfileLayoutMode::Stacked => {
             let (lines, _) = build_profile_lines(
                 theme,
                 ws,
@@ -369,72 +479,11 @@ pub fn render_profile_body(
     if let Some(ref prompt) = prof.password_prompt {
         dim_backdrop(area, p, frame);
         render_password_prompt_card(prompt, p, area, frame);
-    }
-}
-
-/// Render silent password set/change/remove modal card (NEVER echoes characters or `*`).
-fn render_password_prompt_card(
-    prompt: &PasswordPrompt,
-    p: Palette,
-    area: Rect,
-    frame: &mut Frame<'_>,
-) {
-    match prompt {
-        PasswordPrompt::ChooseAction { selected } => {
-            let options = ["New password", "Remove password"];
-            let lines: Vec<Line<'static>> = options
-                .iter()
-                .enumerate()
-                .map(|(idx, label)| {
-                    if idx == *selected {
-                        Line::from(vec![
-                            Span::styled("> ", green_style(p).add_modifier(Modifier::BOLD)),
-                            Span::styled((*label).to_string(), row_highlight_style(p)),
-                        ])
-                    } else {
-                        Line::from(Span::styled(format!("  {label}"), message_style(p)))
-                    }
-                })
-                .collect();
-            render_card(Some("session-cli password"), lines, p, area, frame);
-        }
-        PasswordPrompt::Current { removing, .. } => {
-            let heading = if *removing {
-                "Enter current password to remove lock:"
-            } else {
-                "Enter current password:"
-            };
-            let lines = vec![
-                Line::from(heading),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "> ",
-                    green_style(p).add_modifier(Modifier::BOLD),
-                )),
-            ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
-        }
-        PasswordPrompt::NewFirst { .. } => {
-            let lines = vec![
-                Line::from("Enter new password:"),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "> ",
-                    green_style(p).add_modifier(Modifier::BOLD),
-                )),
-            ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
-        }
-        PasswordPrompt::NewConfirm { .. } => {
-            let lines = vec![
-                Line::from("Confirm new password:"),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "> ",
-                    green_style(p).add_modifier(Modifier::BOLD),
-                )),
-            ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
-        }
+    } else if let Some(ref prompt) = prof.photo_prompt {
+        dim_backdrop(area, p, frame);
+        render_photo_prompt_card(prompt, p, area, frame);
+    } else if prof.viewing_devices {
+        dim_backdrop(area, p, frame);
+        render_linked_devices_card(ws, p, area, frame);
     }
 }

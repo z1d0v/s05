@@ -80,10 +80,7 @@ pub fn build_notification(
     if !ws.account.session_id.is_empty() && chat_id == ws.account.session_id {
         return None;
     }
-    let is_viewing = terminal_focused
-        && ws.active_conversation().is_some_and(|c| c.id == chat_id)
-        && state.modal.is_none();
-    if is_viewing {
+    if terminal_focused {
         return None;
     }
 
@@ -347,7 +344,7 @@ mod tests {
     fn suppresses_muted_blocked_self_and_active_chat_and_enforces_request_privacy() {
         let peer = format!("05{}", "bb".repeat(32));
 
-        // Active open chat suppressed only while terminal has window focus.
+        // Suppressed whenever the terminal window has focus (active or background chat).
         let st_open = sample_state(
             Conversation::basic(peer.clone(), "Bee".into(), false),
             true,
@@ -360,21 +357,34 @@ mod tests {
             build_notification(&st_open, &incoming_msg(&peer, "Bee", "hi", false), false),
             Some(text_payload("Bee", "hi"))
         );
+        let st_bg = sample_state(
+            Conversation::basic(peer.clone(), "Bee".into(), false),
+            false,
+            true,
+        );
+        assert!(
+            build_notification(&st_bg, &incoming_msg(&peer, "Bee", "hi", false), true).is_none()
+        );
+        assert_eq!(
+            build_notification(&st_bg, &incoming_msg(&peer, "Bee", "hi", false), false),
+            Some(text_payload("Bee", "hi"))
+        );
 
-        // Muted (timed) suppressed.
+        // Muted (timed) suppressed even when unfocused.
         let mut muted = Conversation::basic(peer.clone(), "Bee".into(), false);
         muted.mute_until = 1_700_000_999;
         let st_muted = sample_state(muted, false, true);
         assert!(
-            build_notification(&st_muted, &incoming_msg(&peer, "Bee", "hi", false), true).is_none()
+            build_notification(&st_muted, &incoming_msg(&peer, "Bee", "hi", false), false)
+                .is_none()
         );
 
-        // Blocked suppressed.
+        // Blocked suppressed even when unfocused.
         let mut blocked = Conversation::basic(peer.clone(), "Bee".into(), false);
         blocked.blocked = true;
         let st_blocked = sample_state(blocked, false, true);
         assert!(
-            build_notification(&st_blocked, &incoming_msg(&peer, "Bee", "hi", false), true)
+            build_notification(&st_blocked, &incoming_msg(&peer, "Bee", "hi", false), false)
                 .is_none()
         );
 
@@ -400,7 +410,7 @@ mod tests {
             build_notification(
                 &st_req,
                 &incoming_msg(&peer, "Stranger", "secret", true),
-                true
+                false
             ),
             Some(text_payload("Session", "New message request"))
         );
@@ -417,7 +427,7 @@ mod tests {
         let payload = build_notification(
             &st,
             &incoming_msg(&peer, "", "<b>hi & bye</b>", false),
-            true,
+            false,
         );
         assert_eq!(
             payload,
@@ -425,7 +435,7 @@ mod tests {
         );
 
         let long_text = "a".repeat(250);
-        let capped = build_notification(&st, &incoming_msg(&peer, "", &long_text, false), true);
+        let capped = build_notification(&st, &incoming_msg(&peer, "", &long_text, false), false);
         assert!(capped.is_some_and(|p| p.body.chars().count() == 181 && p.body.ends_with('…')));
     }
 
@@ -459,31 +469,31 @@ mod tests {
 
         let mut msg = incoming_msg(&peer, "Ada", "hello", false);
         msg.avatar = Some(avatar.to_string_lossy().into_owned());
-        let built = build_notification(&st_preview, &msg, true);
+        let built = build_notification(&st_preview, &msg, false);
         assert_eq!(
             built.as_ref().and_then(|p| p.avatar_path.as_ref()),
             Some(&avatar)
         );
         // Privacy: hidden when previews are off or for message requests.
         assert_eq!(
-            build_notification(&st_no_preview, &msg, true).and_then(|p| p.avatar_path),
+            build_notification(&st_no_preview, &msg, false).and_then(|p| p.avatar_path),
             None
         );
         let mut req_msg = msg.clone();
         req_msg.request = true;
         assert_eq!(
-            build_notification(&st_req, &req_msg, true).and_then(|p| p.avatar_path),
+            build_notification(&st_req, &req_msg, false).and_then(|p| p.avatar_path),
             None
         );
         // Safety: reject symlinks and relative / traversal paths.
         msg.avatar = Some(symlink.to_string_lossy().into_owned());
         assert_eq!(
-            build_notification(&st_preview, &msg, true).and_then(|p| p.avatar_path),
+            build_notification(&st_preview, &msg, false).and_then(|p| p.avatar_path),
             None
         );
         msg.avatar = Some("../avatar.png".to_string());
         assert_eq!(
-            build_notification(&st_preview, &msg, true).and_then(|p| p.avatar_path),
+            build_notification(&st_preview, &msg, false).and_then(|p| p.avatar_path),
             None
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -547,31 +557,31 @@ mod tests {
                     false,
                     ""
                 ),
-                true,
+                false,
             ),
             Some(text_payload("Ada", "Voice message received"))
         );
         assert_eq!(
-            build_notification(&st_preview, &file_msg("song.mp3", None, false, ""), true),
+            build_notification(&st_preview, &file_msg("song.mp3", None, false, ""), false),
             Some(text_payload("Ada", "Audio file received"))
         );
         assert_eq!(
-            build_notification(&st_preview, &file_msg("clip.mp4", None, false, ""), true),
+            build_notification(&st_preview, &file_msg("clip.mp4", None, false, ""), false),
             Some(text_payload("Ada", "Video file received"))
         );
         assert_eq!(
-            build_notification(&st_preview, &file_msg("photo.png", None, false, ""), true),
+            build_notification(&st_preview, &file_msg("photo.png", None, false, ""), false),
             Some(text_payload("Ada", "Image received"))
         );
         assert_eq!(
-            build_notification(&st_preview, &file_msg("report.pdf", None, false, ""), true),
+            build_notification(&st_preview, &file_msg("report.pdf", None, false, ""), false),
             Some(text_payload("Ada", "File received"))
         );
         assert_eq!(
             build_notification(
                 &st_no_preview,
                 &file_msg("report.pdf", None, false, "secret caption"),
-                true,
+                false,
             ),
             Some(text_payload("Ada", "File received"))
         );

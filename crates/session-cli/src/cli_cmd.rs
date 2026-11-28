@@ -7,7 +7,6 @@
 //!   otherwise opens the store, syncs with the network for `list`/`read`, and
 //!   runs through `session-client` directly.
 
-use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -26,15 +25,11 @@ use crate::cli_account::{
     emit_json, is_valid_session_id, mark_read_standalone, open_cli_store, run_create, run_link,
     run_whoami, validate_store_dir,
 };
-use crate::cli_listen::run_listen;
+use crate::cli_extras::{run_devices_standalone, run_profile_cmd, validate_send_file};
+use crate::cli_listen::{run_listen, wait_for_network_sync};
 use crate::control::{err_response, try_send_control, ControlRequest, ControlResponse};
 use crate::effects::resolve_store_dir;
 use crate::helper_bridge::resolve_helper_binary;
-
-const SWARM_SYNC_WAIT: Duration = Duration::from_secs(8);
-const SYNC_SETTLE_INITIAL: Duration = Duration::from_millis(1200);
-const SYNC_SETTLE_EXTEND: Duration = Duration::from_millis(600);
-const SYNC_SETTLE_MAX: Duration = Duration::from_secs(3);
 
 /// Entry point for `Action::Command`.
 pub fn run_command(decision: &CliDecision) -> i32 {
@@ -56,6 +51,7 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
 
     match decision.command.as_str() {
         "whoami" => return run_whoami(decision, &store_dir).await,
+        "profile" => return run_profile_cmd(decision, &store_dir).await,
         "create" => return run_create(decision, &store_dir).await,
         "link" => return run_link(decision, &store_dir).await,
         "listen" => return run_listen(decision, &store_dir).await,
@@ -63,7 +59,10 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
     }
 
     let mut req = match decision.command.as_str() {
-        "list" => ControlRequest::List,
+        "list" => ControlRequest::List {
+            unread: decision.unread,
+        },
+        "devices" => ControlRequest::Devices,
         "read" => {
             if let Err(err) = parse_chat_target(&decision.chat) {
                 eprintln!("{err}");
@@ -73,6 +72,7 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
                 chat: decision.chat.trim().to_string(),
                 limit: decision.limit,
                 since: decision.since,
+                unread: decision.unread,
             }
         }
         "send" => {
@@ -80,16 +80,32 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
                 eprintln!("{err}");
                 return 2;
             }
-            let text = match read_send_text(&decision.text) {
-                Ok(t) => t,
-                Err(err) => {
-                    eprintln!("{err}");
-                    return 2;
+            let file = if !decision.file.is_empty() {
+                match validate_send_file(&decision.file) {
+                    Ok(p) => Some(p),
+                    Err(err) => {
+                        eprintln!("{err}");
+                        return 2;
+                    }
+                }
+            } else {
+                None
+            };
+            let text = if decision.text.is_empty() && file.is_some() {
+                String::new()
+            } else {
+                match read_send_text(&decision.text) {
+                    Ok(t) => t,
+                    Err(err) => {
+                        eprintln!("{err}");
+                        return 2;
+                    }
                 }
             };
             ControlRequest::Send {
                 chat: decision.chat.trim().to_string(),
                 text,
+                file,
             }
         }
         other => {
@@ -147,50 +163,6 @@ fn emit_control_response(resp: ControlResponse) -> i32 {
         emit_json(&resp.payload);
     }
     resp.exit_code
-}
-
-/// Wait for standalone `session-client` to reach its swarm and settle incoming
-/// messages into `client.sqlite` before `list` or `read` queries the DB.
-async fn wait_for_network_sync(events: &mut tokio::sync::mpsc::Receiver<HelperEvent>) -> bool {
-    let show_status = io::stderr().is_terminal();
-    if show_status {
-        eprint!("Syncing...");
-        let _ = io::stderr().flush();
-    }
-
-    let swarm_deadline = Instant::now() + SWARM_SYNC_WAIT;
-    let mut reached = false;
-    loop {
-        match tokio::time::timeout_at(swarm_deadline, events.recv()).await {
-            Ok(Some(HelperEvent::Swarm { reached: true, .. })) => {
-                reached = true;
-                break;
-            }
-            Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
-            Ok(Some(_)) => {}
-        }
-    }
-
-    if reached {
-        let now = Instant::now();
-        let max_end = now + SYNC_SETTLE_MAX;
-        let mut settle_end = (now + SYNC_SETTLE_INITIAL).min(max_end);
-        loop {
-            match tokio::time::timeout_at(settle_end, events.recv()).await {
-                Ok(Some(HelperEvent::Incoming(_) | HelperEvent::Convo { .. })) => {
-                    settle_end = (Instant::now() + SYNC_SETTLE_EXTEND).min(max_end);
-                }
-                Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
-                Ok(Some(_)) => {}
-            }
-        }
-    }
-
-    if show_status {
-        eprint!("\r\x1b[2K");
-        let _ = io::stderr().flush();
-    }
-    reached
 }
 
 async fn execute_standalone(
@@ -288,7 +260,7 @@ async fn run_helper_request(
     req: ControlRequest,
 ) -> ControlResponse {
     match req {
-        ControlRequest::List => {
+        ControlRequest::List { unread } => {
             let synced = wait_for_network_sync(events).await;
             let cmd_id = "cli-list".to_string();
             if let Err(err) = client
@@ -306,12 +278,17 @@ async fn run_helper_request(
                         conversations,
                         error,
                     })) if id == cmd_id => {
+                        let filtered: Vec<_> = if unread {
+                            conversations.into_iter().filter(|c| c.unread > 0).collect()
+                        } else {
+                            conversations
+                        };
                         return ControlResponse {
                             exit_code: if ok { 0 } else { 1 },
                             payload: json!({
                                 "ok": ok,
                                 "synced": synced,
-                                "conversations": conversations,
+                                "conversations": filtered,
                             }),
                             error,
                         };
@@ -323,7 +300,12 @@ async fn run_helper_request(
                 }
             }
         }
-        ControlRequest::Read { chat, limit, since } => {
+        ControlRequest::Read {
+            chat,
+            limit,
+            since,
+            unread: unread_only,
+        } => {
             let synced = wait_for_network_sync(events).await;
             let chat = match resolve_standalone_chat(client, events, self_session_id, &chat).await {
                 Ok(id) => id,
@@ -349,6 +331,7 @@ async fn run_helper_request(
                         who,
                         ok,
                         found,
+                        unread,
                         has_more,
                         messages,
                         error,
@@ -367,13 +350,12 @@ async fn run_helper_request(
                         if ok {
                             mark_read_standalone(client, events, &who).await;
                         }
-                        let filtered: Vec<_> = match since {
-                            Some(min_id) => messages
-                                .into_iter()
-                                .filter(|m| m.library_id > min_id)
-                                .collect(),
-                            None => messages,
-                        };
+                        let filtered = crate::cli_extras::filter_read_messages(
+                            &messages,
+                            since,
+                            unread_only,
+                            unread,
+                        );
                         return ControlResponse {
                             exit_code: if ok { 0 } else { 1 },
                             payload: json!({
@@ -393,7 +375,7 @@ async fn run_helper_request(
                 }
             }
         }
-        ControlRequest::Send { chat, text } => {
+        ControlRequest::Send { chat, text, file } => {
             let chat = match resolve_standalone_chat(client, events, self_session_id, &chat).await {
                 Ok(id) => id,
                 Err(err) => return err_response(err),
@@ -404,7 +386,7 @@ async fn run_helper_request(
                     id: cmd_id.clone(),
                     to: chat.clone(),
                     text,
-                    path: None,
+                    path: file,
                     voice: false,
                     reply_to: None,
                 })
@@ -429,6 +411,7 @@ async fn run_helper_request(
                         let ok = status == SendStatus::Sent;
                         let state_str = match status {
                             SendStatus::Sent => "sent",
+                            SendStatus::Read => "read",
                             SendStatus::Failed => "failed",
                             SendStatus::Unknown => "unknown",
                             SendStatus::Pending => "pending",
@@ -478,7 +461,12 @@ async fn run_helper_request(
                 }
             }
         }
+        ControlRequest::Devices => run_devices_standalone(client, events).await,
         ControlRequest::Whoami
+        | ControlRequest::ProfileInfo
+        | ControlRequest::SetProfileName { .. }
+        | ControlRequest::SetProfilePhoto { .. }
+        | ControlRequest::RemoveProfilePhoto
         | ControlRequest::ResolveOns { .. }
         | ControlRequest::Listen { .. } => err_response("Unexpected standalone request."),
     }

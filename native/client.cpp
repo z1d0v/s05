@@ -4,6 +4,7 @@
 // This binary does not read argv secrets or a keyring.
 #include "send-state.hpp"
 #include <fcntl.h>
+#include <session/attachments.hpp>
 #include <session/client.hpp>
 #include <session/client/error_codes.hpp>
 #include <session/clock.hpp>
@@ -11,6 +12,7 @@
 #include <session/config/user_profile.hpp>
 #include <session/hash.hpp>
 #include <session/image/content_types.hpp>
+#include <session/network/backends/session_file_server.hpp>
 #include <session/network/network_config.hpp>
 #include <session/network/network_opt.hpp>
 #include <session/network/session_network.hpp>
@@ -461,7 +463,8 @@ std::string lookup_cached_avatar(const std::string& id, const std::string& pic_u
 void prefetch_contact_avatar(
         session::client::Client* live,
         const session::client::ConversationId& cid,
-        const std::string& pic_url) {
+        const std::string& pic_url,
+        std::function<void(const std::string&)> on_cached = {}) {
     const std::string id = cid.to_string();
     if (!live || !valid_avatar_id(id)) {
         return;
@@ -483,11 +486,12 @@ void prefetch_contact_avatar(
         dir = g_display_cache_dir;
     }
     try {
-        live->profile_picture(cid, [id, pic_url, fetch_key, dir](auto got) {
+        live->profile_picture(cid, [id, pic_url, fetch_key, dir, on_cached = std::move(on_cached)](auto got) {
             auto done = [&]() {
                 std::lock_guard<std::mutex> lock(avatar_mu);
                 avatar_fetching.erase(fetch_key);
             };
+            std::string cached_path;
             try {
                 if (got && *got && !(*got)->empty() && (*got)->size() <= 4 * 1024 * 1024) {
                     const std::string ext = avatar_ext_for(**got);
@@ -495,14 +499,21 @@ void prefetch_contact_avatar(
                         const fs::path path = dir / ("avatar-" + id + ext);
                         if (write_display_file(path, **got)) {
                             remove_avatar_files(id, ext);
+                            cached_path = path.string();
                             std::lock_guard<std::mutex> lock(avatar_mu);
-                            avatar_cached.insert_or_assign(id, std::make_pair(pic_url, path.string()));
+                            avatar_cached.insert_or_assign(id, std::make_pair(pic_url, cached_path));
                         }
                     }
                 }
             } catch (...) {
             }
             done();
+            if (!cached_path.empty() && on_cached) {
+                try {
+                    on_cached(cached_path);
+                } catch (...) {
+                }
+            }
         });
     } catch (...) {
         std::lock_guard<std::mutex> lock(avatar_mu);
@@ -1370,16 +1381,74 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     client.core.set_retrieve_interval(5s);
     client.core.call_get([] {});
     apply_saved_display_name(client);
+    // Publish our client metadata (Session_CLI v0.9.2 + host description) for Protocol v2 Device Groups.
+    try {
+        auto [self_dev, _registered] = client.core.devices.device_info(session::await);
+        auto updated = self_dev;
+        updated.type = session::core::device::Type::Session_CLI;
+        updated.version = {0, 9, 2};
+        char host_buf[128] = {};
+        if (::gethostname(host_buf, sizeof(host_buf) - 1) == 0 && host_buf[0] != '\0') {
+            updated.description = truncate_utf8(single_line(std::string{host_buf}), 64);
+        } else if (updated.description.empty()) {
+            updated.description = "Linux";
+        }
+        if (!updated.same_user_fields(self_dev)) {
+            client.core.devices.update_info(updated, session::await);
+        }
+    } catch (...) {
+    }
+    auto own_profile_pic_url = [&]() -> std::string {
+        try {
+            return client.core.call_get([&client] {
+                const auto pic = client.core.configs.user_profile().get_profile_pic();
+                return pic ? pic.url : std::string{};
+            });
+        } catch (...) {
+            return {};
+        }
+    };
+    const std::string self_hex = client.core.globals.session_id_hex();
+    auto prefetch_own_avatar = [&](const std::string& name, const std::string& pic_url) {
+        if (pic_url.empty()) {
+            remove_avatar_files(self_hex);
+            return;
+        }
+        const std::string existing = lookup_cached_avatar(self_hex, pic_url);
+        if (!existing.empty()) {
+            emit_frame({{"e", "profile"}, {"name", name}, {"hasPhoto", true}, {"photoPath", existing}});
+            return;
+        }
+        const auto me = session::client::ConversationId::dm(client.core.globals.session_id());
+        prefetch_contact_avatar(&client, me, pic_url, [name](const std::string& path) {
+            emit_frame({{"e", "profile"}, {"name", name}, {"hasPhoto", true}, {"photoPath", path}});
+        });
+    };
     std::string last_profile = client.display_name(session::await);
+    std::string last_pic_url = own_profile_pic_url();
     auto emit_profile = [&] {
         const std::string name = client.display_name(session::await);
-        if (name == last_profile) {
+        const std::string pic_url = own_profile_pic_url();
+        if (name == last_profile && pic_url == last_pic_url) {
             return;
         }
         last_profile = name;
-        emit_frame({{"e", "profile"}, {"name", name}});
+        last_pic_url = pic_url;
+        const bool has_photo = !pic_url.empty();
+        if (!has_photo) {
+            remove_avatar_files(self_hex);
+        }
+        nlohmann::json frame = {{"e", "profile"}, {"name", name}, {"hasPhoto", has_photo}};
+        const std::string cached = has_photo ? lookup_cached_avatar(self_hex, pic_url) : std::string{};
+        if (!cached.empty()) {
+            frame["photoPath"] = cached;
+        }
+        emit_frame(frame);
+        if (has_photo && cached.empty()) {
+            prefetch_own_avatar(name, pic_url);
+        }
     };
-    emit_frame({{"e", "profile"}, {"name", last_profile}});
+    emit_frame({{"e", "profile"}, {"name", last_profile}, {"hasPhoto", !last_pic_url.empty()}});
     const fs::path cache = network_cache(db_path);
     attach_mainnet(client, cache);
     ::chmod(cache.c_str(), 0700);
@@ -1414,8 +1483,10 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
         std::lock_guard<std::mutex> lock(avatar_mu);
         g_display_cache_dir = display_cache(db_path);
     }
+    if (!last_pic_url.empty()) {
+        prefetch_own_avatar(last_profile, last_pic_url);
+    }
     try {
-        const std::string self_hex = client.core.globals.session_id_hex();
         for (const auto& chat : client.conversations(session::await)) {
             if (chat.id().type() != session::client::ConversationId::Type::dm) {
                 continue;
@@ -2184,6 +2255,7 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
                         }
                         result["ok"] = true;
                         result["found"] = true;
+                        result["unread"] = chat->unread();
                         result["hasMore"] = has_more;
                         result["messages"] = std::move(items);
                     } else {
@@ -2626,10 +2698,26 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
             if (command.value("c", "") == "devices") {
                 nlohmann::json list = nlohmann::json::array();
                 nlohmann::json frame = {{"e", "devices"}, {"id", command.value("id", "")}, {"ok", false}};
+                auto state_name = [](session::core::device::State st) -> const char* {
+                    using S = session::core::device::State;
+                    switch (st) {
+                        case S::Registered: return "registered";
+                        case S::Pending: return "pending";
+                        case S::Kicked: return "kicked";
+                        case S::Unregistered: return "unregistered";
+                    }
+                    return "unregistered";
+                };
+                auto version_str = [](const std::array<int, 3>& v) -> std::string {
+                    if (v[0] == 0 && v[1] == 0 && v[2] == 0) {
+                        return {};
+                    }
+                    return std::to_string(v[0]) + "." + std::to_string(v[1]) + "." + std::to_string(v[2]);
+                };
                 try {
                     const auto self = client.core.devices.device_info(session::await);
                     const std::string self_id = hex_span(self.first.id);
-                    const auto map = client.core.devices.devices();
+                    const auto map = client.core.devices.devices(true, true, false);
                     bool saw_self = false;
                     for (const auto& [raw, info] : map) {
                         const std::string id = hex_span(raw);
@@ -2640,8 +2728,9 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                                 {"id", id},
                                 {"type", std::string(info.encoded_type())},
                                 {"description", info.description},
+                                {"version", version_str(info.version)},
                                 {"current", id == self_id},
-                                {"state", info.state == session::core::device::State::Registered ? "registered" : "other"},
+                                {"state", state_name(info.state)},
                                 {"timestamp", info.timestamp.time_since_epoch().count()},
                         });
                     }
@@ -2650,8 +2739,10 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                                 {"id", self_id},
                                 {"type", std::string(self.first.encoded_type())},
                                 {"description", self.first.description},
+                                {"version", version_str(self.first.version)},
                                 {"current", true},
-                                {"state", "registered"},
+                                {"state", self.second ? "registered" : state_name(self.first.state)},
+                                {"timestamp", self.first.timestamp.time_since_epoch().count()},
                         });
                     }
                     frame["ok"] = true;
@@ -2838,6 +2929,341 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 } catch (...) {
                 }
                 emit_frame(result);
+                continue;
+            }
+            if (command.value("c", "") == "set_photo") {
+                const std::string id = command.value("id", "");
+                const std::string raw_path = command.value("path", "");
+                try {
+                    const fs::path src{raw_path};
+                    std::error_code ec;
+                    const auto st = fs::symlink_status(src, ec);
+                    if (ec || !fs::is_regular_file(st)) {
+                        emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", "Choose an image file (PNG, JPEG, WebP, or GIF)."}});
+                        continue;
+                    }
+                    const auto fsize = fs::file_size(src, ec);
+                    if (ec || fsize == 0 || fsize > 4 * 1024 * 1024) {
+                        emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", "Profile photo must be between 1 byte and 4 MB."}});
+                        continue;
+                    }
+                    std::ifstream in(src, std::ios::binary);
+                    std::vector<std::byte> img_bytes(static_cast<std::size_t>(fsize));
+                    in.read(reinterpret_cast<char*>(img_bytes.data()), static_cast<std::streamsize>(img_bytes.size()));
+                    if (static_cast<std::size_t>(in.gcount()) != img_bytes.size()) {
+                        emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", "Could not read profile photo file."}});
+                        continue;
+                    }
+                    const std::string ext = avatar_ext_for(img_bytes);
+                    if (ext.empty()) {
+                        emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", "Unsupported image format. Use PNG, JPEG, WebP, or GIF."}});
+                        continue;
+                    }
+                    auto* net = client.core.network();
+                    if (!net) {
+                        emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", "Network is offline."}});
+                        continue;
+                    }
+                    const auto wait = std::make_shared<OwnedWait>();
+                    session::network::FileUploadRequest req;
+                    req.file = src;
+                    req.domain = session::attachment::Domain::PROFILE_PIC;
+                    req.allow_large = false;
+                    req.request_timeout = 30s;
+                    req.overall_timeout = 60s;
+                    const auto fs_cfg = net->file_server_config;
+                    const fs::path cache_dir = display_cache(db_path);
+                    req.on_complete = [&client, wait, fs_cfg, img_bytes = std::move(img_bytes), ext, self_hex, cache_dir](
+                                              std::variant<std::pair<session::network::file_metadata, session::cleared_b32>, int16_t> result,
+                                              bool timeout) {
+                        std::string err;
+                        std::string cached_path;
+                        bool uploaded = false;
+                        if (timeout) {
+                            err = "Profile photo upload timed out.";
+                        } else if (const auto* status = std::get_if<int16_t>(&result)) {
+                            err = "Profile photo upload failed (HTTP " + std::to_string(*status) + ").";
+                        } else {
+                            try {
+                                const auto& [meta, key] = std::get<0>(result);
+                                const auto url = session::network::file_server::generate_download_url(
+                                        meta.id, fs_cfg, /*stream_encrypted=*/true);
+                                client.core.call_get([&client, &url, &key] {
+                                    client.core.configs.user_profile().set_profile_pic(url, key);
+                                });
+                                const fs::path dest = cache_dir / ("avatar-" + self_hex + ext);
+                                if (write_display_file(dest, img_bytes)) {
+                                    remove_avatar_files(self_hex, ext);
+                                    cached_path = dest.string();
+                                    std::lock_guard<std::mutex> lock(avatar_mu);
+                                    avatar_cached.insert_or_assign(self_hex, std::make_pair(url, cached_path));
+                                }
+                                uploaded = true;
+                            } catch (const std::exception& ex) {
+                                err = ex.what();
+                            }
+                        }
+                        std::lock_guard<std::mutex> lock(wait->mu);
+                        if (!wait->ignored && !wait->finished) {
+                            wait->ok = uploaded;
+                            wait->text = std::move(cached_path);
+                            wait->error = std::move(err);
+                            wait->finished = true;
+                            wait->cv.notify_one();
+                        }
+                    };
+                    auto seed_access = client.core.globals.account_seed();
+                    net->upload_file(std::move(req), seed_access.seed());
+                    spawn_async_wait(wait, [id](const std::shared_ptr<OwnedWait>& w) {
+                        nlohmann::json res = {{"e", "photo_set"}, {"id", id}, {"ok", false}};
+                        if (wait_for_owned(w)) {
+                            res["ok"] = w->ok;
+                            res["hasPhoto"] = w->ok;
+                            if (w->ok && !w->text.empty()) {
+                                res["photoPath"] = w->text;
+                            }
+                            if (!w->error.empty()) {
+                                res["error"] = w->error;
+                            }
+                        } else {
+                            res["error"] = "Profile photo upload timed out.";
+                        }
+                        return res;
+                    });
+                } catch (const std::exception& ex) {
+                    emit_frame({{"e", "photo_set"}, {"id", id}, {"ok", false}, {"error", ex.what()}});
+                }
+                continue;
+            }
+            if (command.value("c", "") == "remove_photo") {
+                const std::string id = command.value("id", "");
+                nlohmann::json res = {{"e", "photo_set"}, {"id", id}, {"ok", false}, {"hasPhoto", false}};
+                try {
+                    client.core.call_get([&client] {
+                        client.core.configs.user_profile().set_profile_pic("", {});
+                    });
+                    remove_avatar_files(self_hex);
+                    std::error_code ec;
+                    fs::remove(display_cache(db_path) / "profile-photo", ec);
+                    res["ok"] = true;
+                    res["hasPhoto"] = false;
+                } catch (const std::exception& ex) {
+                    res["error"] = ex.what();
+                }
+                emit_frame(res);
+                continue;
+            }
+            if (command.value("c", "") == "delete_account_network") {
+                const std::string id = command.value("id", "");
+                try {
+                    auto* net = client.core.network();
+                    if (!net) {
+                        emit_frame({{"e", "account_deleted"}, {"id", id}, {"ok", false}, {"error", "Network is offline."}});
+                        continue;
+                    }
+                    const int64_t ts_ms = session::epoch_ms(session::clock_now_ms());
+                    const std::string to_sign = "delete_allall" + std::to_string(ts_ms);
+                    std::array<unsigned char, crypto_sign_BYTES> sig{};
+                    {
+                        auto seed_access = client.core.globals.account_seed();
+                        auto ed_sk = seed_access.ed25519_secret();
+                        crypto_sign_detached(
+                                sig.data(),
+                                nullptr,
+                                reinterpret_cast<const unsigned char*>(to_sign.data()),
+                                to_sign.size(),
+                                reinterpret_cast<const unsigned char*>(ed_sk.data()));
+                    }
+                    const std::string sig_b64 = oxenc::to_base64(
+                            std::string_view{reinterpret_cast<const char*>(sig.data()), sig.size()});
+                    nlohmann::json params = {
+                            {"pubkey", client.core.globals.session_id_hex()},
+                            {"pubkey_ed25519", client.core.globals.pubkey_ed25519().hex()},
+                            {"namespace", "all"},
+                            {"timestamp", ts_ms},
+                            {"signature", sig_b64},
+                    };
+                    const std::string body_str = params.dump();
+                    std::vector<std::byte> body(body_str.size());
+                    std::memcpy(body.data(), body_str.data(), body_str.size());
+
+                    const auto swarm_pk = client.core.globals.pubkey_x25519();
+                    const auto wait = std::make_shared<OwnedWait>();
+                    net->get_swarm(
+                            swarm_pk,
+                            false,
+                            [net, wait, swarm_pk, body = std::move(body)](
+                                    session::network::swarm::swarm_id_t,
+                                    std::vector<session::network::service_node> swarm) mutable {
+                                auto finish = [wait](bool ok, std::string err) {
+                                    std::lock_guard<std::mutex> lock(wait->mu);
+                                    if (!wait->ignored && !wait->finished) {
+                                        wait->ok = ok;
+                                        wait->error = std::move(err);
+                                        wait->finished = true;
+                                        wait->cv.notify_one();
+                                    }
+                                };
+                                if (swarm.empty()) {
+                                    finish(false, "Could not reach your account swarm.");
+                                    return;
+                                }
+                                struct SweepState {
+                                    std::vector<session::network::service_node> nodes;
+                                    std::size_t idx = 0;
+                                    std::vector<std::byte> body;
+                                    session::network::x25519_pubkey swarm_pk;
+                                    std::string last_error;
+                                };
+                                auto st = std::make_shared<SweepState>();
+                                st->nodes = std::move(swarm);
+                                st->body = std::move(body);
+                                st->swarm_pk = swarm_pk;
+                                auto step = std::make_shared<std::function<void()>>();
+                                *step = [net, st, step, finish]() {
+                                    if (st->idx >= st->nodes.size()) {
+                                        *step = nullptr;
+                                        finish(
+                                                false,
+                                                st->last_error.empty()
+                                                        ? "Could not clear data on your swarm."
+                                                        : st->last_error);
+                                        return;
+                                    }
+                                    const auto node = st->nodes[st->idx++];
+                                    session::network::Request req{
+                                            node,
+                                            "delete_all",
+                                            st->body,
+                                            session::network::RequestCategory::standard_small,
+                                            10s};
+                                    req.swarm_pubkeys = {st->swarm_pk};
+                                    req.overall_timeout = 30s;
+                                    net->send_request(
+                                            std::move(req),
+                                            [st, step, finish](
+                                                    bool success,
+                                                    bool timeout,
+                                                    int16_t status_code,
+                                                    std::vector<std::pair<std::string, std::string>>,
+                                                    std::optional<std::string> response) {
+                                                if (success && status_code == 200) {
+                                                    bool accepted = true;
+                                                    if (response && !response->empty()) {
+                                                        try {
+                                                            const auto parsed = nlohmann::json::parse(*response);
+                                                            if (parsed.contains("swarm") && parsed["swarm"].is_object()
+                                                                    && !parsed["swarm"].empty()) {
+                                                                accepted = false;
+                                                                for (const auto& [k, v] : parsed["swarm"].items()) {
+                                                                    (void)k;
+                                                                    if (v.is_object() && !v.value("failed", false)) {
+                                                                        accepted = true;
+                                                                        break;
+                                                                    }
+                                                                }
+                                                            }
+                                                        } catch (...) {
+                                                        }
+                                                    }
+                                                    if (accepted) {
+                                                        *step = nullptr;
+                                                        finish(true, {});
+                                                        return;
+                                                    }
+                                                    st->last_error = "Swarm rejected network deletion.";
+                                                } else if (timeout) {
+                                                    st->last_error = "Swarm delete request timed out.";
+                                                } else {
+                                                    st->last_error = "Swarm delete failed (HTTP " + std::to_string(status_code) + ").";
+                                                }
+                                                if (*step) {
+                                                    (*step)();
+                                                }
+                                            });
+                                };
+                                (*step)();
+                            });
+                    spawn_async_wait(wait, [id](const std::shared_ptr<OwnedWait>& w) {
+                        nlohmann::json res = {{"e", "account_deleted"}, {"id", id}, {"ok", false}};
+                        if (wait_for_owned(w)) {
+                            res["ok"] = w->ok;
+                            if (!w->error.empty()) {
+                                res["error"] = w->error;
+                            }
+                        } else {
+                            res["error"] = "Network account deletion timed out.";
+                        }
+                        return res;
+                    });
+                } catch (const std::exception& ex) {
+                    emit_frame({{"e", "account_deleted"}, {"id", id}, {"ok", false}, {"error", ex.what()}});
+                }
+                continue;
+            }
+            if (command.value("c", "") == "typing") {
+                const std::string who = command.value("who", "");
+                const bool typing = command.value("typing", false);
+                try {
+                    auto parsed = session::client::ConversationId::parse(who);
+                    if (parsed.type() == session::client::ConversationId::Type::dm
+                            && parsed.to_string() != client.core.globals.session_id_hex()
+                            && !sender_blocked(parsed.to_string())
+                            && !known_request(parsed.to_string())) {
+                        const auto now = std::chrono::time_point_cast<std::chrono::milliseconds>(
+                                std::chrono::system_clock::now());
+                        SessionProtos::Content content;
+                        auto* tm = content.mutable_typingmessage();
+                        tm->set_timestamp(static_cast<uint64_t>(session::epoch_ms(now)));
+                        tm->set_action(typing ? SessionProtos::TypingMessage::STARTED
+                                              : SessionProtos::TypingMessage::STOPPED);
+                        content.set_sigtimestamp(static_cast<uint64_t>(session::epoch_ms(now)));
+                        const std::string wire = content.SerializeAsString();
+                        const std::span<const std::byte> bytes{
+                                reinterpret_cast<const std::byte*>(wire.data()), wire.size()};
+                        client.core.send_dm(parsed.session_id(), bytes, now, std::nullopt, 20s);
+                    }
+                } catch (...) {
+                }
+                continue;
+            }
+            if (command.value("c", "") == "read_receipt") {
+                const std::string who = command.value("who", "");
+                try {
+                    auto parsed = session::client::ConversationId::parse(who);
+                    if (parsed.type() == session::client::ConversationId::Type::dm
+                            && parsed.to_string() != client.core.globals.session_id_hex()
+                            && !sender_blocked(parsed.to_string())
+                            && !known_request(parsed.to_string())
+                            && command.contains("timestamps") && command["timestamps"].is_array()) {
+                        const auto now = std::chrono::time_point_cast<std::chrono::milliseconds>(
+                                std::chrono::system_clock::now());
+                        SessionProtos::Content content;
+                        auto* rm = content.mutable_receiptmessage();
+                        rm->set_type(SessionProtos::ReceiptMessage::READ);
+                        int count = 0;
+                        for (const auto& entry : command["timestamps"]) {
+                            if (count >= 64) {
+                                break;
+                            }
+                            if (entry.is_number_integer()) {
+                                const int64_t ts = entry.get<int64_t>();
+                                if (ts > 0) {
+                                    rm->add_timestamp(static_cast<uint64_t>(ts));
+                                    ++count;
+                                }
+                            }
+                        }
+                        if (count > 0) {
+                            content.set_sigtimestamp(static_cast<uint64_t>(session::epoch_ms(now)));
+                            const std::string wire = content.SerializeAsString();
+                            const std::span<const std::byte> bytes{
+                                    reinterpret_cast<const std::byte*>(wire.data()), wire.size()};
+                            client.core.send_dm(parsed.session_id(), bytes, now);
+                        }
+                    }
+                } catch (...) {
+                }
                 continue;
             }
             if (command.value("c", "") == "photo") {
@@ -3196,6 +3622,45 @@ int run() {
                         {"request", false},
                         {"acceptancePending", pending},
                         {"ok", true},
+                });
+            } catch (...) {
+            }
+        };
+        callbacks.typing_indicator = [](session::client::ConversationId&& cid, bool typing, session::sys_ms ts) {
+            try {
+                if (!serving) {
+                    return;
+                }
+                const std::string from = cid.to_string();
+                if (sender_blocked(from) || known_request(from)) {
+                    return;
+                }
+                emit_frame({
+                        {"e", "typing"},
+                        {"from", from},
+                        {"typing", typing},
+                        {"sentAt", session::epoch_ms(ts)},
+                });
+            } catch (...) {
+            }
+        };
+        callbacks.read_receipt = [](session::client::ConversationId&& cid, std::vector<session::sys_ms>&& timestamps) {
+            try {
+                if (!serving || timestamps.empty()) {
+                    return;
+                }
+                const std::string from = cid.to_string();
+                if (sender_blocked(from)) {
+                    return;
+                }
+                nlohmann::json list = nlohmann::json::array();
+                for (const auto& ts : timestamps) {
+                    list.push_back(session::epoch_ms(ts));
+                }
+                emit_frame({
+                        {"e", "read_receipt"},
+                        {"from", from},
+                        {"timestamps", std::move(list)},
                 });
             } catch (...) {
             }

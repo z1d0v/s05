@@ -8,9 +8,7 @@ use sc_core::app::AppState;
 use sc_core::media::AttachmentInfo;
 use sc_core::policy::{BlockWindow, ReactionInfo};
 use sc_core::send_state::{classify_send_outcome, SendProofInput};
-use sc_core::workspace::{
-    ChatMessage, Conversation, RemoteSearchHit, SendStatus, TranscriptAnchor,
-};
+use sc_core::workspace::{ChatMessage, Conversation, RemoteSearchHit, TranscriptAnchor};
 
 /// Lifecycle signal extracted from a `HelperEvent`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +101,7 @@ pub fn wire_to_conversation(w: WireConversation) -> Conversation {
         messages: Vec::new(),
         draft: String::new(),
         anchor: TranscriptAnchor::default(),
+        peer_typing_until_ms: 0,
     }
 }
 
@@ -228,12 +227,17 @@ pub fn apply_helper_event(
             conversations,
             ..
         } => {
+            let modal_open = state.modal.is_some();
             if let Some(ws) = state.workspace_mut() {
-                let active_unread_chat = ws
-                    .active_conversation()
-                    .filter(|c| !c.is_pending_request_gate())
-                    .map(|c| c.id.clone())
-                    .filter(|aid| conversations.iter().any(|w| w.id == *aid && w.unread > 0));
+                ws.terminal_focused = terminal_focused;
+                let active_unread_chat = if terminal_focused && !modal_open {
+                    ws.active_conversation()
+                        .filter(|c| !c.is_pending_request_gate())
+                        .map(|c| c.id.clone())
+                        .filter(|aid| conversations.iter().any(|w| w.id == *aid && w.unread > 0))
+                } else {
+                    None
+                };
                 let mapped: Vec<Conversation> = conversations
                     .into_iter()
                     .map(wire_to_conversation)
@@ -298,8 +302,10 @@ pub fn apply_helper_event(
             } else {
                 msg.from.clone()
             };
+            let modal_open = state.modal.is_some();
             let mut mark_read_chat = None;
             let appended = if let Some(ws) = state.workspace_mut() {
+                ws.terminal_focused = terminal_focused;
                 let chat_title = msg.name.clone();
                 let is_self = !self_id.is_empty() && chat_id == self_id;
                 let is_request = msg.request;
@@ -310,9 +316,13 @@ pub fn apply_helper_event(
                     is_request,
                     wire_to_message(msg.clone()),
                 );
+                if !msg.mine && !msg.history {
+                    ws.apply_typing_indicator(&chat_id, false);
+                }
                 if added
                     && !msg.mine
                     && terminal_focused
+                    && !modal_open
                     && ws
                         .active_conversation()
                         .is_some_and(|c| c.id == chat_id && !c.is_pending_request_gate())
@@ -432,29 +442,6 @@ pub fn apply_helper_event(
             }
             HelperSignal::None
         }
-        HelperEvent::Send(ev) => {
-            let status = classify_send_outcome(&SendProofInput {
-                accepted: ev.accepted,
-                stored: ev.stored,
-                unknown: ev.unknown,
-                state: &ev.state,
-                error: ev.error.as_deref(),
-            });
-            if let Some(ws) = state.workspace_mut() {
-                if let Some(notice) = ws.apply_send_outcome(
-                    &ev.id,
-                    ev.library_id,
-                    ev.hash,
-                    status,
-                    ev.error.as_deref(),
-                ) {
-                    state.notice = Some(notice);
-                } else if status == SendStatus::Sent {
-                    state.notice = None;
-                }
-            }
-            HelperSignal::None
-        }
         HelperEvent::Ons {
             id,
             name,
@@ -484,7 +471,10 @@ pub fn apply_helper_event(
             }
             HelperSignal::Closed
         }
-        _ => HelperSignal::None,
+        other => {
+            crate::profile_effects::apply_presence_and_profile_event(state, other);
+            HelperSignal::None
+        }
     }
 }
 

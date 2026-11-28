@@ -2,7 +2,7 @@
 
 The C++ helper in `native/` builds against the exact upstream `libsession` commit
 recorded in `native/LIBSESSION_COMMIT` (`82766279a7599ee7f818ff268a14edc451a17009`,
-`dev`) with 25 patches in `native/patches/` checksummed in
+`dev`) with 26 patches in `native/patches/` checksummed in
 `native/patches/SHA256SUMS`. Upgrading `libsession` is a deliberate update of
 `native/LIBSESSION_COMMIT`, after which the patches are rebased and re-tested.
 
@@ -42,13 +42,13 @@ only that group's patches with `git am --3way`.
 | `pr5` | `libsession` | `0028`, `0031`, `0032`, `0013`, `0014` | Send-state truth: recipient-store proof, rejected vs. unknown, sync-copy repair (`Client::sync_delivered`). |
 | `pr6` | `libsession` | `0009`, `0010`, `0011` | Disappearing messages wire support and unsend to linked devices. |
 | `pr7` | `libsession` | `0005`, `0018`, `0019`, `0022`, `0023` | Message requests: outgoing profile name, request-response retry/backoff, incoming handling, forget resets approval. |
-| `pr8` | `libsession` | `0027`, `0034` | Forward compatibility (unsupported placeholders) and Protocol v1 emoji reactions (`008_reactions.sql`, `Conversation::react`). |
+| `pr8` | `libsession` | `0027`, `0034`, `0035` | Forward compatibility (unsupported placeholders), Protocol v1 emoji reactions (`008_reactions.sql`, `Conversation::react`), and typing/read-receipt callbacks + outgoing profile picture. |
 | `rfc` | `libsession` | `0015`, `0017`, `0025` | Contacts-config keys `w` (block windows) and `h` (forget cutoff); cross-client design discussion required first. |
 | Local | Local only | `0008`, `0016` | Immediate v1 send without waiting for key fetch; GnuTLS `--sysconfdir=/etc` build hygiene. |
 
 ## Per-Patch Inventory
 
-All 25 patches are currently **pending upstream submission** (grouped in `pr1`–`pr8` and `rfc` above) unless marked `local-only` or `backported`.
+All 26 patches are currently **pending upstream submission** (grouped in `pr1`–`pr8` and `rfc` above) unless marked `local-only` or `backported`.
 
 | Patch | Group | What it does | Why it is needed | Status |
 | --- | --- | --- | --- | --- |
@@ -77,3 +77,4 @@ All 25 patches are currently **pending upstream submission** (grouped in `pr1`�
 | `0032-recipient-store-hash.patch` | `pr5` | Pass recipient store hash confirmation cleanly into `send_state`. | Confirms recipient-swarm storage even before sync copy completes. | Pending (`pr5`) |
 | `0033-quic-drain-incoming-before-timeout.patch` | `pr2` | Drain buffered UDP packets before evaluating QUIC idle timeouts. | Prevents false disconnects after `SIGSTOP`/laptop sleep (`quic-pause-test`). | Pending (`pr2`) |
 | `0034-reactions.patch` | `pr8` | Support Protocol v1 emoji reactions (`008_reactions.sql`, receive/sync/send via `Conversation::react`). | Full interoperability with Session Desktop reactions without placeholder fallback. | Pending (`pr8`) |
+| `0035-typing-and-receipts.patch` | `pr8` | Surface incoming typing indicators & read receipts via `Client` callbacks and include `profilePicture`/`profileKey` on outgoing DMs. | Enables live typing status, read receipts, and avatar sync with Session Desktop/mobile. | Pending (`pr8`) |

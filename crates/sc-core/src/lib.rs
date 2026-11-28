@@ -5,6 +5,7 @@
 pub mod app;
 mod effect;
 pub mod field_gate;
+pub mod forward;
 pub mod help;
 pub mod identity;
 pub mod media;
@@ -14,6 +15,7 @@ pub mod modals;
 pub mod onboarding;
 pub mod policy;
 pub mod profile;
+pub mod profile_extras;
 pub mod send_state;
 pub mod theme;
 pub mod workspace;

@@ -19,9 +19,10 @@ use crate::help::render_help_card;
 use crate::sanitize_display;
 use crate::theme::{palette, Palette};
 use crate::workspace::{
-    render_attach_modal, render_confirm_contact, render_contact_card, render_expiry_menu,
-    render_files_modal, render_image_modal, render_message_actions, render_mute_menu,
-    render_new_conversation, render_reaction_picker, render_voice_modal, render_workspace,
+    render_attach_modal, render_confirm_contact, render_contact_card,
+    render_delete_network_confirm, render_expiry_menu, render_files_modal, render_forward_modal,
+    render_image_modal, render_message_actions, render_mute_menu, render_new_conversation,
+    render_reaction_picker, render_voice_modal, render_workspace,
 };
 
 /// Render the current `AppState` onto `frame`.
@@ -101,6 +102,16 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
         Some(Modal::UnlinkConfirm { input }) => {
             if let Some(acct) = state.account() {
                 render_unlink_confirm(acct, input, p, area, frame);
+            }
+        }
+        Some(Modal::DeleteNetworkConfirm { input }) => {
+            if let Some(acct) = state.account() {
+                render_delete_network_confirm(acct, input, p, area, frame);
+            }
+        }
+        Some(Modal::ForwardMessage(fwd)) => {
+            if let Some(ws) = state.workspace() {
+                render_forward_modal(ws, fwd, p, area, frame);
             }
         }
         Some(Modal::Help {

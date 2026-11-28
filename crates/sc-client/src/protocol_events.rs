@@ -1,10 +1,30 @@
 //! Strongly typed incoming event parser for frames pushed from `session-client`.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::protocol::{
     SendOutcomeEvent, WireConversation, WireMessage, WireReaction, WireSearchHit,
 };
+
+/// One device entry returned by the helper's `devices` command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDevice {
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub device_type: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub current: bool,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub timestamp: i64,
+}
 
 /// Strongly typed event pushed from `session-client` to `session-cli`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,8 +39,32 @@ pub enum HelperEvent {
     Profile {
         id: Option<String>,
         name: String,
+        has_photo: Option<bool>,
+        photo_path: Option<String>,
         ok: Option<bool>,
         error: Option<String>,
+    },
+    PhotoSet {
+        id: String,
+        ok: bool,
+        has_photo: bool,
+        photo_path: Option<String>,
+        error: Option<String>,
+    },
+    Devices {
+        id: String,
+        ok: bool,
+        devices: Vec<WireDevice>,
+        error: Option<String>,
+    },
+    Typing {
+        from: String,
+        typing: bool,
+        sent_at: i64,
+    },
+    ReadReceipt {
+        from: String,
+        timestamps: Vec<i64>,
     },
     Conversations {
         id: String,
@@ -33,6 +77,7 @@ pub enum HelperEvent {
         who: String,
         ok: bool,
         found: bool,
+        unread: usize,
         has_more: bool,
         messages: Vec<WireMessage>,
         error: Option<String>,
@@ -124,6 +169,11 @@ pub enum HelperEvent {
         session_id: Option<String>,
         error: Option<String>,
     },
+    AccountDeleted {
+        id: String,
+        ok: bool,
+        error: Option<String>,
+    },
     Debug {
         line: String,
     },
@@ -176,9 +226,47 @@ impl HelperEvent {
             "profile" => Self::Profile {
                 id: opt_str_field(&map, "id"),
                 name: str_field(&map, "name"),
+                has_photo: map.get("hasPhoto").and_then(Value::as_bool),
+                photo_path: opt_str_field(&map, "photoPath"),
                 ok: map.get("ok").and_then(Value::as_bool),
                 error: opt_str_field(&map, "error"),
             },
+            "photo_set" => Self::PhotoSet {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                has_photo: bool_field(&map, "hasPhoto"),
+                photo_path: opt_str_field(&map, "photoPath"),
+                error: opt_str_field(&map, "error"),
+            },
+            "devices" => {
+                let devices = map
+                    .get("devices")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<Vec<WireDevice>>(v).ok())
+                    .unwrap_or_default();
+                Self::Devices {
+                    id: str_field(&map, "id"),
+                    ok: bool_field(&map, "ok"),
+                    devices,
+                    error: opt_str_field(&map, "error"),
+                }
+            }
+            "typing" => Self::Typing {
+                from: str_field(&map, "from"),
+                typing: bool_field(&map, "typing"),
+                sent_at: map.get("sentAt").and_then(Value::as_i64).unwrap_or(0),
+            },
+            "read_receipt" => {
+                let timestamps = map
+                    .get("timestamps")
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_i64).collect())
+                    .unwrap_or_default();
+                Self::ReadReceipt {
+                    from: str_field(&map, "from"),
+                    timestamps,
+                }
+            }
             "conversations" => {
                 let conversations = map
                     .get("conversations")
@@ -203,6 +291,7 @@ impl HelperEvent {
                     who: str_field(&map, "who"),
                     ok: bool_field(&map, "ok"),
                     found: map.get("found").and_then(Value::as_bool).unwrap_or(true),
+                    unread: map.get("unread").and_then(Value::as_u64).unwrap_or(0) as usize,
                     has_more: bool_field(&map, "hasMore"),
                     messages,
                     error: opt_str_field(&map, "error"),
@@ -329,6 +418,11 @@ impl HelperEvent {
                 name: str_field(&map, "name"),
                 ok: bool_field(&map, "ok"),
                 session_id: opt_str_field(&map, "sessionId"),
+                error: opt_str_field(&map, "error"),
+            },
+            "account_deleted" => Self::AccountDeleted {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
                 error: opt_str_field(&map, "error"),
             },
             "debug" => Self::Debug {

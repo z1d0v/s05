@@ -5,6 +5,7 @@ mod audio_play;
 mod chat_target;
 mod cli_account;
 mod cli_cmd;
+mod cli_extras;
 mod cli_listen;
 mod clipboard;
 mod contact_retry;

@@ -1,6 +1,6 @@
 //! Contact, message-action, mute, and disappearing-message modal reducers.
 
-use crate::app::{AppState, ContactConfirmKind, Effect, Modal};
+use crate::app::{AppState, ContactConfirmKind, Effect, ForwardState, Modal};
 use crate::field_gate::GateKey;
 use crate::policy::{EXPIRY_PRESETS, MUTE_PRESETS};
 use crate::send_state::can_manual_resend;
@@ -11,6 +11,7 @@ use crate::workspace::{ChatMessage, SendStatus};
 pub enum MessageActionItem {
     PlayAudio,
     Reply,
+    Forward,
     React,
     Copy,
     DeleteForMe,
@@ -23,6 +24,7 @@ impl MessageActionItem {
         match self {
             Self::PlayAudio => ("p", "play / stop audio"),
             Self::Reply => ("r", "reply"),
+            Self::Forward => ("f", "forward"),
             Self::React => ("e", "react"),
             Self::Copy => ("c", "copy text"),
             Self::DeleteForMe => ("d", "delete for me"),
@@ -39,6 +41,12 @@ pub fn message_action_items(msg: &ChatMessage) -> Vec<MessageActionItem> {
         items.push(MessageActionItem::PlayAudio);
     }
     items.push(MessageActionItem::Reply);
+    if !msg.text.trim().is_empty()
+        || msg.local_path.is_some()
+        || msg.files.iter().any(|f| f.downloaded_path.is_some())
+    {
+        items.push(MessageActionItem::Forward);
+    }
     if msg.library_id > 0 {
         items.push(MessageActionItem::React);
     }
@@ -232,6 +240,9 @@ pub(crate) fn handle_message_actions(state: &mut AppState, key: GateKey) -> Vec<
             Some(MessageActionItem::PlayAudio)
         }
         GateKey::Char('r') => Some(MessageActionItem::Reply),
+        GateKey::Char('f') if items.contains(&MessageActionItem::Forward) => {
+            Some(MessageActionItem::Forward)
+        }
         GateKey::Char('e') if items.contains(&MessageActionItem::React) => {
             Some(MessageActionItem::React)
         }
@@ -284,6 +295,25 @@ pub(crate) fn handle_message_actions(state: &mut AppState, key: GateKey) -> Vec<
                 ws.reply_to = Some((msg.library_id, msg.text));
                 ws.composing = true;
             }
+            Vec::new()
+        }
+        MessageActionItem::Forward => {
+            let att = msg.files.iter().find(|f| f.downloaded_path.is_some());
+            let local_path = att
+                .and_then(|f| f.downloaded_path.clone())
+                .or_else(|| msg.local_path.clone());
+            let filename = att
+                .map(|f| f.name.clone())
+                .or_else(|| msg.files.first().map(|f| f.name.clone()));
+            if let Some(ws) = state.workspace_mut() {
+                ws.selected_message = None;
+            }
+            state.modal = Some(Modal::ForwardMessage(ForwardState {
+                text: msg.text,
+                local_path,
+                filename,
+                selected: 0,
+            }));
             Vec::new()
         }
         MessageActionItem::React => {

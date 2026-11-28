@@ -221,10 +221,14 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                if let HelperEvent::Profile {
                                    ref id,
                                    ref name,
+                                   has_photo,
                                    ok,
                                    ..
                                } = ev
                                {
+                                   if let (Some(has), Some(ws)) = (has_photo, state.workspace_mut()) {
+                                       ws.has_profile_photo = has;
+                                   }
                                    if ok != Some(false) {
                                        if name.trim().is_empty() && id.is_none() && ok.is_none() {
         // Local store has a created display name that libsession
@@ -269,6 +273,12 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                        contact_retries.on_contact_result(&mut state, id, ok, response);
                                    follow_up = fx;
                                    refresh_list = ok && approved == Some(true);
+                               }
+                               if let HelperEvent::AccountDeleted { ok, error, .. } = ev {
+                                   if crate::profile_effects::finish_account_network_delete(&mut runner, &mut contact_retries, &mut media, &mut state, ok, error).await {
+                                       helper_ready = false; helper_rx = None; control_server = None;
+                                   }
+                                   continue;
                                }
                                let needs_dl_hydrate = matches!(ev, HelperEvent::Messages { ok: true, .. } | HelperEvent::Incoming(_));
                                if matches!(ev, HelperEvent::Incoming(_) | HelperEvent::Convo { .. }) {
@@ -342,8 +352,11 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                    HelperSignal::MarkRead(chat_id) => {
                                        let id = runner.next_cmd_id("read");
                                        let _ = runner
-                                           .send_helper(&HelperCommand::MarkRead { id, who: chat_id })
+                                           .send_helper(&HelperCommand::MarkRead { id, who: chat_id.clone() })
                                            .await;
+                                       if let Some(ts) = state.workspace().map(|w| w.collect_read_receipt_timestamps(&chat_id)).filter(|t| !t.is_empty()) {
+                                           let _ = runner.send_helper(&HelperCommand::SendReadReceipt { who: chat_id, timestamps: ts }).await;
+                                       }
                                    }
                                    HelperSignal::ProtocolMismatch(_) => {
                                        helper_ready = false;

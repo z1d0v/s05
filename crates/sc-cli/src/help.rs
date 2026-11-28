@@ -28,9 +28,11 @@ Usage
 Commands (headless JSON; default to ~/.local/share/session-cli/store unless --store is given)
   list      List conversations with unread counts and latest previews
   read      Read messages in a conversation (default: latest 50)
-  send      Send a message to a Session Account ID, Session Username (ONS), or "Note to Self"
+  send      Send a message or file (--file) to an Account ID, ONS name, or "Note to Self"
   listen    Stream incoming messages as newline-delimited JSON (NDJSON)
   whoami    Show the active Account ID, display name, and custody mode
+  devices   List Protocol v2 linked devices for the active account
+  profile   Show or update display name (--name) and profile photo (--photo / --remove-photo)
   create    Create a new account in a fresh store directory
   link      Link an existing account from a 13-word recovery phrase on stdin
   help      Show global help or help for a specific command
@@ -60,6 +62,8 @@ pub fn command_help(command: &str) -> Option<String> {
         "send" => SEND_HELP,
         "listen" => LISTEN_HELP,
         "whoami" => WHOAMI_HELP,
+        "devices" => DEVICES_HELP,
+        "profile" => PROFILE_HELP,
         "create" => CREATE_HELP,
         "link" => LINK_HELP,
         _ => return None,
@@ -73,10 +77,11 @@ List conversations as JSON. Syncs from the Session network automatically
 before printing (instant when the TUI is already open on the same store).
 
 Usage
-  session-cli [--store /absolute/path] list [--password-stdin | --password-file PATH]
+  session-cli [--store /absolute/path] list [--unread] [--password-stdin | --password-file PATH]
 
 Options
   --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --unread               Only include conversations with unread messages
   --password-stdin       Read the store password from stdin (passphrase stores)
   --password-file PATH   Read the store password from the first line of PATH
 
@@ -123,6 +128,7 @@ Usage
 Options
   --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
   --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
+  --unread               Only return unread incoming messages (still marks the chat read)
   --limit N              Maximum messages to return (1..=200, default 50)
   --since ID             Only return messages with libraryId > ID
   --password-stdin       Read the store password from stdin (passphrase stores)
@@ -163,12 +169,14 @@ onion routing.
 
 Usage
   session-cli [--store /absolute/path] send --chat TARGET --text TEXT
+  session-cli [--store /absolute/path] send --chat TARGET --file PATH [--text CAPTION]
   printf 'hello\n' | session-cli [--store /absolute/path] send --chat TARGET --text -
 
 Options
   --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
   --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
-  --text TEXT|-          Message text, or '-' to read from stdin (strips one trailing newline)
+  --text TEXT|-          Message text or caption, or '-' to read from stdin (strips one trailing newline)
+  --file PATH            Attach and send a file (up to 10 MB); optional --text sets caption
   --password-stdin       Read the store password from stdin (cannot combine with --text -)
   --password-file PATH   Read the store password from the first line of PATH
 
@@ -315,4 +323,70 @@ Exit Codes
   0  Account linked
   1  Store already exists, invalid recovery phrase, or link failed
   2  Invalid arguments or empty stdin
+"#;
+
+pub const DEVICES_HELP: &str = r#"session-cli devices
+
+List Protocol v2 linked devices for the active Session account as JSON.
+
+Usage
+  session-cli [--store /absolute/path] devices [--password-stdin | --password-file PATH]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "devices": [
+      {
+        "id": "...",
+        "type": "c",
+        "description": "workstation",
+        "version": "0.9.2",
+        "current": true,
+        "state": "active",
+        "timestamp": 1730000000
+      }
+    ]
+  }
+
+Exit Codes
+  0  Success
+  1  Missing store, locked store, or helper error
+  2  Invalid arguments
+"#;
+
+pub const PROFILE_HELP: &str = r#"session-cli profile
+
+Show or update the active account's display name and profile picture as JSON.
+Without mutation flags, prints the current profile metadata.
+
+Usage
+  session-cli [--store /absolute/path] profile [OPTIONS]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --name NAME            Update display name (syncs to Session network)
+  --photo PATH           Upload and set profile picture (PNG, JPEG, WebP, or GIF, up to 4 MB)
+  --remove-photo         Remove the current profile picture
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "sessionId": "05...",
+    "displayName": "Ada",
+    "hasPhoto": true,
+    "mode": "keyring",
+    "store": "/absolute/path"
+  }
+
+Exit Codes
+  0  Success
+  1  Missing store, locked store, or network/helper error
+  2  Invalid arguments or unreadable file
 "#;

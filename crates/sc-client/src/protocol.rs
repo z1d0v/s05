@@ -121,6 +121,27 @@ pub enum HelperCommand {
         message_id: i64,
         index: usize,
     },
+    ListDevices {
+        id: String,
+    },
+    SetProfilePhoto {
+        id: String,
+        path: String,
+    },
+    RemoveProfilePhoto {
+        id: String,
+    },
+    SendTyping {
+        who: String,
+        typing: bool,
+    },
+    SendReadReceipt {
+        who: String,
+        timestamps: Vec<i64>,
+    },
+    DeleteAccountNetwork {
+        id: String,
+    },
     Shutdown,
 }
 
@@ -264,33 +285,20 @@ impl HelperCommand {
                 "emoji": emoji,
                 "remove": remove,
             }),
-            Self::SetPriority { id, who, priority } => json!({
-                "c": "convo",
-                "id": id,
-                "who": who,
-                "kind": "priority",
-                "priority": priority,
-            }),
-            Self::SetMute { id, who, until } => json!({
-                "c": "convo",
-                "id": id,
-                "who": who,
-                "kind": "mute",
-                "until": until,
-            }),
+            Self::SetPriority { id, who, priority } => {
+                json!({ "c": "convo", "id": id, "who": who, "kind": "priority", "priority": priority })
+            }
+            Self::SetMute { id, who, until } => {
+                json!({ "c": "convo", "id": id, "who": who, "kind": "mute", "until": until })
+            }
             Self::SetExpiry {
                 id,
                 who,
                 mode,
                 seconds,
-            } => json!({
-                "c": "convo",
-                "id": id,
-                "who": who,
-                "kind": "expiry",
-                "mode": mode,
-                "seconds": seconds,
-            }),
+            } => {
+                json!({ "c": "convo", "id": id, "who": who, "kind": "expiry", "mode": mode, "seconds": seconds })
+            }
             Self::SaveAttachment {
                 id,
                 message_id,
@@ -307,12 +315,23 @@ impl HelperCommand {
                 id,
                 message_id,
                 index,
-            } => json!({
-                "c": "image",
-                "id": id,
-                "messageId": message_id,
-                "index": index,
-            }),
+            } => {
+                json!({ "c": "image", "id": id, "messageId": message_id, "index": index })
+            }
+            Self::ListDevices { id } => json!({ "c": "devices", "id": id }),
+            Self::SetProfilePhoto { id, path } => {
+                json!({ "c": "set_photo", "id": id, "path": path })
+            }
+            Self::RemoveProfilePhoto { id } => json!({ "c": "remove_photo", "id": id }),
+            Self::SendTyping { who, typing } => {
+                json!({ "c": "typing", "who": who, "typing": typing })
+            }
+            Self::SendReadReceipt { who, timestamps } => {
+                json!({ "c": "read_receipt", "who": who, "timestamps": timestamps })
+            }
+            Self::DeleteAccountNetwork { id } => {
+                json!({ "c": "delete_account_network", "id": id })
+            }
             Self::Shutdown => json!({ "c": "shutdown" }),
         }
     }

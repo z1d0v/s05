@@ -30,7 +30,9 @@ const VALUE_FLAGS: &[&str] = &[
     "--mode",
     "--chat",
     "--text",
+    "--file",
     "--name",
+    "--photo",
     "--limit",
     "--since",
     "--timeout",
@@ -50,9 +52,12 @@ const BOOL_FLAGS: &[&str] = &[
     "--once",
     "--password-stdin",
     "--show-phrase",
+    "--remove-photo",
+    "--unread",
 ];
 const COMMANDS: &[&str] = &[
-    "list", "read", "send", "listen", "whoami", "create", "link", "help", "version",
+    "list", "read", "send", "listen", "whoami", "devices", "profile", "create", "link", "help",
+    "version",
 ];
 const MODES: &[&str] = &["passphrase", "keyring", "memory"];
 const THEMES: &[&str] = &[
@@ -86,9 +91,13 @@ pub struct CliDecision {
     pub store: String,
     pub chat: String,
     pub text: String,
+    pub file: String,
     pub name: String,
+    pub photo: String,
+    pub remove_photo: bool,
     pub limit: u32,
     pub since: Option<i64>,
+    pub unread: bool,
     pub once: bool,
     pub timeout_secs: Option<u64>,
     pub password_stdin: bool,
@@ -113,9 +122,13 @@ fn fail(message: impl Into<String>) -> CliDecision {
         store: String::new(),
         chat: String::new(),
         text: String::new(),
+        file: String::new(),
         name: String::new(),
+        photo: String::new(),
+        remove_photo: false,
         limit: 50,
         since: None,
+        unread: false,
         once: false,
         timeout_secs: None,
         password_stdin: false,
@@ -138,7 +151,9 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
     let mut chat = String::new();
     let mut text = String::new();
     let mut text_provided = false;
+    let mut file = String::new();
     let mut name = String::new();
+    let mut photo = String::new();
     let mut store = String::new();
     let mut password_file = String::new();
     let mut phrase_file = String::new();
@@ -152,6 +167,8 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
     let once = args.contains(&"--once");
     let password_stdin = args.contains(&"--password-stdin");
     let show_phrase = args.contains(&"--show-phrase");
+    let remove_photo = args.contains(&"--remove-photo");
+    let unread = args.contains(&"--unread");
 
     let mut index = 0;
     while index < args.len() {
@@ -175,7 +192,9 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
                     text = value.to_string();
                     text_provided = true;
                 }
+                "--file" => file = value.to_string(),
                 "--name" => name = value.to_string(),
+                "--photo" => photo = value.to_string(),
                 "--store" => store = value.to_string(),
                 "--password-file" => password_file = value.to_string(),
                 "--phrase-file" => phrase_file = value.to_string(),
@@ -241,9 +260,13 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
             store,
             chat,
             text,
+            file,
             name,
+            photo,
+            remove_photo,
             limit,
             since,
+            unread,
             once,
             timeout_secs,
             password_stdin,
@@ -278,9 +301,13 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
             store,
             chat,
             text,
+            file,
             name,
+            photo,
+            remove_photo,
             limit,
             since,
+            unread,
             once,
             timeout_secs,
             password_stdin,
@@ -326,14 +353,26 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
         return fail("invalid links");
     }
 
+    if !file.is_empty() && command != "send" {
+        return fail("--file is only valid with send");
+    }
+    if (!photo.is_empty() || remove_photo) && command != "profile" {
+        return fail("--photo and --remove-photo are only valid with profile");
+    }
+    if !photo.is_empty() && remove_photo {
+        return fail("cannot combine --photo and --remove-photo");
+    }
+    if unread && command != "list" && command != "read" {
+        return fail("--unread is only valid with list or read");
+    }
     if command == "read" && chat.is_empty() {
         return fail("read needs --chat");
     }
     if command == "send" {
-        if chat.is_empty() || !text_provided {
+        if chat.is_empty() || (!text_provided && file.is_empty()) {
             return fail(SEND_USAGE);
         }
-        if text != "-" && text.trim().is_empty() {
+        if text_provided && text != "-" && text.trim().is_empty() {
             return fail(EMPTY_TEXT_USAGE);
         }
         if text == "-" && password_stdin {
@@ -374,9 +413,13 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
             store,
             chat,
             text,
+            file,
             name,
+            photo,
+            remove_photo,
             limit,
             since,
+            unread,
             once,
             timeout_secs,
             password_stdin,
@@ -402,9 +445,13 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
         store,
         chat,
         text,
+        file,
         name,
+        photo,
+        remove_photo,
         limit,
         since,
+        unread,
         once,
         timeout_secs,
         password_stdin,
@@ -467,7 +514,9 @@ mod tests {
         assert_eq!(list.action, Action::Help);
         assert_eq!(list.message, LIST_HELP);
 
-        for cmd in ["read", "send", "listen", "whoami", "create", "link"] {
+        for cmd in [
+            "read", "send", "listen", "whoami", "devices", "profile", "create", "link",
+        ] {
             let h1 = classify_argv(&[cmd, "--help"]);
             let h2 = classify_argv(&["help", cmd]);
             assert_eq!(h1.action, Action::Help);
@@ -525,6 +574,44 @@ mod tests {
             classify_argv(&["--store", "/tmp/s", "send", "--chat", "05aa", "--text", "-"]);
         assert_eq!(stdin_dash.action, Action::Command);
         assert_eq!(stdin_dash.text, "-");
+
+        let send_file = classify_argv(&[
+            "--store",
+            "/tmp/s",
+            "send",
+            "--chat",
+            "05aa",
+            "--file",
+            "/tmp/doc.pdf",
+        ]);
+        assert_eq!(send_file.action, Action::Command);
+        assert_eq!(send_file.file, "/tmp/doc.pdf");
+        assert!(send_file.text.is_empty());
+
+        let devices = classify_argv(&["devices"]);
+        assert_eq!(devices.action, Action::Command);
+        assert_eq!(devices.command, "devices");
+
+        let prof = classify_argv(&["profile", "--name", "Ada", "--photo", "/tmp/a.png"]);
+        assert_eq!(prof.action, Action::Command);
+        assert_eq!(prof.name, "Ada");
+        assert_eq!(prof.photo, "/tmp/a.png");
+
+        let conflict = classify_argv(&["profile", "--photo", "/tmp/a.png", "--remove-photo"]);
+        assert_eq!(conflict.action, Action::Error);
+        assert_eq!(conflict.exit_code, 2);
+
+        let list_unread = classify_argv(&["list", "--unread"]);
+        assert_eq!(list_unread.action, Action::Command);
+        assert!(list_unread.unread);
+
+        let read_unread = classify_argv(&["read", "--chat", "05aa", "--unread"]);
+        assert_eq!(read_unread.action, Action::Command);
+        assert!(read_unread.unread);
+
+        let bad_unread = classify_argv(&["whoami", "--unread"]);
+        assert_eq!(bad_unread.action, Action::Error);
+        assert_eq!(bad_unread.exit_code, 2);
     }
 
     #[test]

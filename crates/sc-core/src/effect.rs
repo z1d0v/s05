@@ -156,8 +156,24 @@ pub enum Effect {
         current: Zeroizing<String>,
     },
     PersistNotifyPreview(bool),
+    PersistTypingIndicators(bool),
+    PersistReadReceipts(bool),
+    SetProfilePhoto {
+        path: String,
+    },
+    RemoveProfilePhoto,
+    FetchLinkedDevices,
+    SendTyping {
+        chat_id: String,
+        typing: bool,
+    },
+    SendReadReceipt {
+        chat_id: String,
+        timestamps: Vec<i64>,
+    },
     PersistTheme(Theme),
     UnlinkDevice,
+    DeleteAccountNetwork,
     LockExit,
     Quit,
 }
@@ -355,8 +371,34 @@ impl fmt::Debug for Effect {
             Self::PersistNotifyPreview(on) => {
                 f.debug_tuple("PersistNotifyPreview").field(on).finish()
             }
+            Self::PersistTypingIndicators(on) => {
+                f.debug_tuple("PersistTypingIndicators").field(on).finish()
+            }
+            Self::PersistReadReceipts(on) => {
+                f.debug_tuple("PersistReadReceipts").field(on).finish()
+            }
+            Self::SetProfilePhoto { path } => f
+                .debug_struct("SetProfilePhoto")
+                .field("path", path)
+                .finish(),
+            Self::RemoveProfilePhoto => f.write_str("RemoveProfilePhoto"),
+            Self::FetchLinkedDevices => f.write_str("FetchLinkedDevices"),
+            Self::SendTyping { chat_id, typing } => f
+                .debug_struct("SendTyping")
+                .field("chat_id", chat_id)
+                .field("typing", typing)
+                .finish(),
+            Self::SendReadReceipt {
+                chat_id,
+                timestamps,
+            } => f
+                .debug_struct("SendReadReceipt")
+                .field("chat_id", chat_id)
+                .field("count", &timestamps.len())
+                .finish(),
             Self::PersistTheme(theme) => f.debug_tuple("PersistTheme").field(theme).finish(),
             Self::UnlinkDevice => f.write_str("UnlinkDevice"),
+            Self::DeleteAccountNetwork => f.write_str("DeleteAccountNetwork"),
             Self::LockExit => f.write_str("LockExit"),
             Self::Quit => f.write_str("Quit"),
         }

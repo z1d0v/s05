@@ -84,16 +84,17 @@ PEER=05...
 # "Note to Self"; use --text - to read multi-line text from stdin)
 session-cli send --chat "$PEER" --text "Deploy finished."
 
-# Sync from the network, read the latest messages, and mark the chat read
+# Sync from the network, read the latest (or only --unread) messages, and mark read
 session-cli read --chat "$PEER" --limit 20
+session-cli read --chat "$PEER" --unread
 
 # Stream incoming messages in real time as NDJSON (stop after one message)
 session-cli listen --once
 ```
 
 See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
-`listen`, `whoami`, `create`, `link`), `--password-stdin`, `--password-file`,
-and full JSON schemas.
+`listen`, `whoami`, `devices`, `profile`, `create`, `link`), `--unread`,
+`--file`, `--password-stdin`, `--password-file`, and full JSON schemas.
 
 ## Documentation
 

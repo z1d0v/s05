@@ -7,6 +7,10 @@ use zeroize::Zeroizing;
 
 use crate::app::{AppState, Effect, Modal};
 use crate::field_gate::{FieldKind, GateKey};
+use crate::profile_extras::{
+    handle_linked_devices_key, handle_password_prompt, handle_profile_photo_prompt,
+};
+pub use crate::profile_extras::{LinkedDevice, ProfilePhotoPrompt};
 use crate::workspace::HELP_SECTIONS;
 
 /// Delay (seconds) before a copied recovery phrase is cleared if unchanged.
@@ -21,11 +25,11 @@ pub const PHRASE_HIDDEN_COPY_NOTICE: &str = "Reveal the phrase first";
 pub fn profile_max_scroll(viewport_height: u16, phrase_revealed: bool) -> usize {
     // Header (3) + footer (2) + bottom rule (1) = 6 rows of chrome.
     let view_h = (viewport_height as usize).saturating_sub(6).max(1);
-    // Side-by-side profile body is ~19 lines hidden / ~21 lines revealed; stacked QR adds ~18 rows on short/narrow screens.
+    // Side-by-side profile body is ~28 lines hidden / ~30 lines revealed; stacked QR adds ~18 rows.
     let content = if viewport_height >= 24 {
-        19 + usize::from(phrase_revealed) * 2
+        28 + usize::from(phrase_revealed) * 2
     } else {
-        37 + usize::from(phrase_revealed) * 2
+        46 + usize::from(phrase_revealed) * 2
     };
     content.saturating_sub(view_h)
 }
@@ -85,6 +89,8 @@ pub struct ProfileState {
     pub phrase_revealed: bool,
     pub shown_phrase: Option<Zeroizing<String>>,
     pub password_prompt: Option<PasswordPrompt>,
+    pub photo_prompt: Option<ProfilePhotoPrompt>,
+    pub viewing_devices: bool,
 }
 
 impl fmt::Debug for ProfileState {
@@ -95,13 +101,20 @@ impl fmt::Debug for ProfileState {
             .field("phrase_revealed", &self.phrase_revealed)
             .field("has_shown_phrase", &self.shown_phrase.is_some())
             .field("password_prompt", &self.password_prompt)
+            .field("photo_prompt", &self.photo_prompt)
+            .field("viewing_devices", &self.viewing_devices)
             .finish()
     }
 }
 
 impl ProfileState {
     pub fn active_field(&self) -> Option<FieldKind> {
-        if self.editing_name.is_some() {
+        if self.editing_name.is_some()
+            || matches!(
+                self.photo_prompt,
+                Some(ProfilePhotoPrompt::EnterPath { .. })
+            )
+        {
             return Some(FieldKind::Profile);
         }
         match self.password_prompt {
@@ -118,6 +131,12 @@ impl ProfileState {
         if let Some(buf) = &mut self.editing_name {
             if buf.len() + ch.len_utf8() <= 100 {
                 buf.push(ch);
+            }
+            return;
+        }
+        if let Some(ProfilePhotoPrompt::EnterPath { input }) = &mut self.photo_prompt {
+            if input.len() + ch.len_utf8() <= 1024 {
+                input.push(ch);
             }
             return;
         }
@@ -188,8 +207,32 @@ pub(crate) fn handle_profile_modal(state: &mut AppState, key: GateKey) -> Vec<Ef
         return handle_password_prompt(state, key);
     }
 
-    let (acct, viewport_height, memory_only) = match state.workspace() {
-        Some(ws) => (ws.account.clone(), ws.viewport_height, ws.memory_only),
+    if matches!(
+        state.modal,
+        Some(Modal::Profile(ProfileState {
+            photo_prompt: Some(_),
+            ..
+        }))
+    ) {
+        return handle_profile_photo_prompt(state, key);
+    }
+    if matches!(
+        state.modal,
+        Some(Modal::Profile(ProfileState {
+            viewing_devices: true,
+            ..
+        }))
+    ) {
+        return handle_linked_devices_key(state, key);
+    }
+
+    let (acct, viewport_height, memory_only, has_photo) = match state.workspace() {
+        Some(ws) => (
+            ws.account.clone(),
+            ws.viewport_height,
+            ws.memory_only,
+            ws.has_profile_photo,
+        ),
         None => {
             state.modal = None;
             return Vec::new();
@@ -241,6 +284,54 @@ pub(crate) fn handle_profile_modal(state: &mut AppState, key: GateKey) -> Vec<Ef
         GateKey::Char('e') => {
             prof.editing_name = Some(acct.display_name);
             state.notice = None;
+            Vec::new()
+        }
+        GateKey::Char('a') => {
+            state.notice = None;
+            prof.photo_prompt = Some(if has_photo {
+                ProfilePhotoPrompt::ChooseAction { selected: 0 }
+            } else {
+                ProfilePhotoPrompt::EnterPath {
+                    input: String::new(),
+                }
+            });
+            Vec::new()
+        }
+        GateKey::Char('d') => {
+            prof.viewing_devices = true;
+            state.notice = None;
+            vec![Effect::FetchLinkedDevices]
+        }
+        GateKey::Char('i') => {
+            if let Some(ws) = state.workspace_mut() {
+                ws.typing_indicators = !ws.typing_indicators;
+                let on = ws.typing_indicators;
+                state.notice = Some(
+                    if on {
+                        "Typing indicators on"
+                    } else {
+                        "Typing indicators off"
+                    }
+                    .to_string(),
+                );
+                return vec![Effect::PersistTypingIndicators(on)];
+            }
+            Vec::new()
+        }
+        GateKey::Char('v') => {
+            if let Some(ws) = state.workspace_mut() {
+                ws.read_receipts = !ws.read_receipts;
+                let on = ws.read_receipts;
+                state.notice = Some(
+                    if on {
+                        "Read receipts on"
+                    } else {
+                        "Read receipts off"
+                    }
+                    .to_string(),
+                );
+                return vec![Effect::PersistReadReceipts(on)];
+            }
             Vec::new()
         }
         GateKey::Char('c') => vec![Effect::CopyText {
@@ -313,6 +404,13 @@ pub(crate) fn handle_profile_modal(state: &mut AppState, key: GateKey) -> Vec<Ef
             });
             Vec::new()
         }
+        GateKey::Char('X') => {
+            state.notice = None;
+            state.modal = Some(Modal::DeleteNetworkConfirm {
+                input: String::new(),
+            });
+            Vec::new()
+        }
         GateKey::Char('?') => {
             let section = HELP_SECTIONS
                 .iter()
@@ -357,121 +455,5 @@ fn handle_profile_name_edit(state: &mut AppState, key: GateKey) -> Vec<Effect> {
             vec![Effect::UpdateProfileName { display_name: name }]
         }
         _ => Vec::new(),
-    }
-}
-
-fn handle_password_prompt(state: &mut AppState, key: GateKey) -> Vec<Effect> {
-    let Some(Modal::Profile(prof)) = &mut state.modal else {
-        return Vec::new();
-    };
-    if key == GateKey::Esc {
-        prof.password_prompt = None;
-        state.notice = None;
-        return Vec::new();
-    }
-    let Some(prompt) = &mut prof.password_prompt else {
-        return Vec::new();
-    };
-
-    match prompt {
-        PasswordPrompt::ChooseAction { selected } => match key {
-            GateKey::Char('j') | GateKey::Down => {
-                *selected = (*selected + 1) % 2;
-                Vec::new()
-            }
-            GateKey::Char('k') | GateKey::Up => {
-                *selected = (*selected + 1) % 2;
-                Vec::new()
-            }
-            GateKey::Enter => {
-                let removing = *selected == 1;
-                prof.password_prompt = Some(PasswordPrompt::Current {
-                    removing,
-                    input: Zeroizing::new(String::new()),
-                });
-                state.notice = None;
-                Vec::new()
-            }
-            _ => Vec::new(),
-        },
-        PasswordPrompt::Current { removing, input } => match key {
-            GateKey::Backspace => {
-                input.pop();
-                Vec::new()
-            }
-            GateKey::Enter => {
-                if input.is_empty() {
-                    state.notice = Some("Enter your current session-cli password".to_string());
-                    return Vec::new();
-                }
-                let current = Zeroizing::new(input.as_str().to_string());
-                let is_removing = *removing;
-                if is_removing {
-                    prof.password_prompt = None;
-                    state.notice = None;
-                    vec![Effect::RemoveAppPassword { current }]
-                } else {
-                    input.clear();
-                    state.notice = None;
-                    vec![Effect::VerifyCurrentPassword { current }]
-                }
-            }
-            _ => Vec::new(),
-        },
-        PasswordPrompt::NewFirst { current, input } => match key {
-            GateKey::Backspace => {
-                input.pop();
-                Vec::new()
-            }
-            GateKey::Enter => {
-                if input.is_empty() {
-                    state.notice = Some("Password cannot be empty".to_string());
-                    return Vec::new();
-                }
-                let first = Zeroizing::new(input.as_str().to_string());
-                let cur = current.clone();
-                prof.password_prompt = Some(PasswordPrompt::NewConfirm {
-                    current: cur,
-                    first,
-                    input: Zeroizing::new(String::new()),
-                });
-                state.notice = None;
-                Vec::new()
-            }
-            _ => Vec::new(),
-        },
-        PasswordPrompt::NewConfirm {
-            current,
-            first,
-            input,
-        } => match key {
-            GateKey::Backspace => {
-                input.pop();
-                Vec::new()
-            }
-            GateKey::Enter => {
-                if input.as_str() != first.as_str() {
-                    let cur = current.clone();
-                    prof.password_prompt = Some(PasswordPrompt::NewFirst {
-                        current: cur,
-                        input: Zeroizing::new(String::new()),
-                    });
-                    state.notice = Some("Those passwords did not match".to_string());
-                    return Vec::new();
-                }
-                let new_pass = Zeroizing::new(first.as_str().to_string());
-                let cur = current.clone();
-                prof.password_prompt = None;
-                state.notice = None;
-                match cur {
-                    Some(c) => vec![Effect::ChangeAppPassword {
-                        current: c,
-                        new_pass,
-                    }],
-                    None => vec![Effect::SetAppPassword { new_pass }],
-                }
-            }
-            _ => Vec::new(),
-        },
     }
 }

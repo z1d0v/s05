@@ -15,7 +15,7 @@ use sc_ui::graphics::{
 };
 use sc_ui::qr::{QrMatrix, QR_QUIET_MODULES};
 use sc_ui::render::onboarding_logo_anchor;
-use sc_ui::workspace::{image_view_anchor, profile_qr_anchor, PROFILE_QR_SCALE};
+use sc_ui::workspace::{image_view_anchor, profile_graphics_layout, ProfileGraphicsLayout};
 
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const INTRO_LOGO_PNG: &[u8] = include_bytes!("../../../assets/session-cli-logo.png");
@@ -31,10 +31,11 @@ pub enum PaintedGraphic {
         cols: u16,
         rows: u16,
     },
-    ProfileQr {
+    Profile {
         session_id: String,
-        col: u16,
-        row: u16,
+        photo_path: Option<String>,
+        photo_rev: u64,
+        layout: ProfileGraphicsLayout,
         theme: Theme,
     },
     IntroLogo {
@@ -120,30 +121,48 @@ pub fn sync_inline_graphics(
             }
         }
         Some(Modal::Profile(_)) => {
-            let Some((col, row)) = profile_qr_anchor(state, area) else {
+            let Some(layout) = profile_graphics_layout(state, area) else {
                 clear_inline_graphic(painted);
                 return;
             };
-            let Some(acct) = state.account() else {
+            let Some(ws) = state.workspace() else {
                 clear_inline_graphic(painted);
                 return;
             };
-            let target = PaintedGraphic::ProfileQr {
-                session_id: acct.session_id.clone(),
-                col,
-                row,
+            let target = PaintedGraphic::Profile {
+                session_id: ws.account.session_id.clone(),
+                photo_path: ws.profile_photo_path.clone(),
+                photo_rev: ws.profile_photo_rev,
+                layout,
                 theme: state.theme,
             };
             if painted.as_ref() == Some(&target) {
                 return;
             }
-            if let Some(qr) = QrMatrix::encode_account_id(&acct.session_id) {
-                let (w, h, rgba) = qr.to_rgba(PROFILE_QR_SCALE, QR_QUIET_MODULES);
-                if let Some(png) = encode_rgba_png(w, h, &rgba) {
-                    let seq = encode_kitty_png_native(&png);
+            if let Some(qr) = QrMatrix::encode_account_id(&ws.account.session_id) {
+                let modules = qr.size + QR_QUIET_MODULES * 2;
+                let scale = compute_profile_qr_scale(modules, layout);
+                let (w, h, rgba) = qr.to_rgba(scale, QR_QUIET_MODULES);
+                if let Some(qr_png) = encode_rgba_png(w, h, &rgba) {
+                    let avatar_draw = match (layout.avatar_anchor, ws.profile_photo_path.as_deref())
+                    {
+                        (Some((acol, arow)), Some(path)) => {
+                            encode_profile_avatar(Path::new(path), w, acol, arow, layout)
+                        }
+                        _ => None,
+                    };
+                    let (qcol, qrow) = if avatar_draw.is_some() {
+                        layout.qr_anchor
+                    } else {
+                        layout.avatar_anchor.unwrap_or(layout.qr_anchor)
+                    };
+                    let qr_seq = encode_kitty_png_native(&qr_png);
                     let mut out = io::stdout();
                     let _ = out.write_all(KITTY_CLEAR_IMAGES.as_bytes());
-                    let _ = write!(out, "\x1b7\x1b[{row};{col}H{seq}\x1b8");
+                    if let Some((acol, arow, aseq)) = avatar_draw {
+                        let _ = write!(out, "\x1b7\x1b[{arow};{acol}H{aseq}\x1b8");
+                    }
+                    let _ = write!(out, "\x1b7\x1b[{qrow};{qcol}H{qr_seq}\x1b8");
                     let _ = out.flush();
                     *painted = Some(target);
                 }
@@ -174,6 +193,74 @@ pub fn sync_inline_graphics(
             *painted = Some(target);
         }
         _ => clear_inline_graphic(painted),
+    }
+}
+
+/// Pick the largest integer QR module pixel scale that fits cleanly inside the
+/// reserved square `(slot_cols, slot_rows)` cell box on the current terminal display.
+fn compute_profile_qr_scale(modules: usize, layout: ProfileGraphicsLayout) -> usize {
+    if let Ok(ws) = crossterm::terminal::window_size() {
+        if ws.width > 0 && ws.height > 0 && ws.columns > 0 && ws.rows > 0 {
+            let cell_w = f64::from(ws.width) / f64::from(ws.columns);
+            let cell_h = f64::from(ws.height) / f64::from(ws.rows);
+            let max_px = (f64::from(layout.slot_cols) * cell_w)
+                .floor()
+                .min((f64::from(layout.slot_rows) * cell_h).floor());
+            if max_px >= (modules * 2) as f64 {
+                return ((max_px / modules as f64).floor() as usize).clamp(2, 24);
+            }
+        }
+    }
+    layout.fallback_scale
+}
+
+/// Center-crop and scale the profile photo to an exact `size_px x size_px` PNG so it
+/// matches the QR code's 1:1 pixel dimensions, with a cell-fitted PNG fallback if
+/// `ffmpeg` is unavailable.
+fn encode_profile_avatar(
+    path: &Path,
+    size_px: u32,
+    col: u16,
+    row: u16,
+    layout: ProfileGraphicsLayout,
+) -> Option<(u16, u16, String)> {
+    if let Some(square_png) = load_square_avatar_png(path, size_px) {
+        return Some((col, row, encode_kitty_png_native(&square_png)));
+    }
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() >= 8 && bytes[..8] == PNG_MAGIC {
+        let (_, _, draw_cols, draw_rows) =
+            fit_image_cells(&bytes, col, row, layout.slot_cols, layout.slot_rows);
+        return Some((col, row, encode_kitty_png(&bytes, draw_cols, draw_rows)));
+    }
+    None
+}
+
+/// Center-crop and Lanczos-scale any supported image to `size_px x size_px` PNG via `ffmpeg`.
+fn load_square_avatar_png(path: &Path, size_px: u32) -> Option<Vec<u8>> {
+    let vf = format!("crop=min(iw\\,ih):min(iw\\,ih),scale={size_px}:{size_px}:flags=lanczos");
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-vf",
+            &vf,
+            "-frames:v",
+            "1",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if output.status.success() && output.stdout.len() >= 8 && output.stdout[..8] == PNG_MAGIC {
+        Some(output.stdout)
+    } else {
+        None
     }
 }
 

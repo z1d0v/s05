@@ -185,7 +185,10 @@ pub(crate) fn build_footer_lines(
     if let Some(modal) = &state.modal {
         let pairs: &[(&str, &str)] = match modal {
             Modal::QuitConfirm => &[("y", "quit"), ("n", "stay"), ("Esc", "cancel")],
-            Modal::UnlinkConfirm { .. } => &[("Enter", "confirm"), ("Esc", "cancel")],
+            Modal::UnlinkConfirm { .. } | Modal::DeleteNetworkConfirm { .. } => {
+                &[("Enter", "confirm"), ("Esc", "cancel")]
+            }
+            Modal::ForwardMessage(_) => &[("j/k", "move"), ("Enter", "forward"), ("Esc", "cancel")],
             Modal::Help { searching, .. } => {
                 if *searching {
                     &[("Enter", "apply"), ("Esc", "clear search")]
@@ -295,11 +298,31 @@ pub(crate) fn build_footer_lines(
                     };
                     return two_tone_footer_lines(pw_hints, width, p, false);
                 }
+                if let Some(ref prompt) = prof.photo_prompt {
+                    let hints: &[(&str, &str)] = if matches!(
+                        prompt,
+                        sc_core::profile::ProfilePhotoPrompt::ChooseAction { .. }
+                    ) {
+                        &[("j/k", "move"), ("Enter", "confirm"), ("Esc", "cancel")]
+                    } else {
+                        &[("Enter", "upload"), ("Esc", "cancel")]
+                    };
+                    return two_tone_footer_lines(hints, width, p, false);
+                }
+                if prof.viewing_devices {
+                    return two_tone_footer_lines(
+                        &[("r", "refresh"), ("Esc", "close")],
+                        width,
+                        p,
+                        false,
+                    );
+                }
                 let mut hints = vec![
                     ("c", "copy ID"),
                     ("e", "name"),
+                    ("a", "photo"),
+                    ("d", "devices"),
                     ("r", "phrase"),
-                    ("y", "copy phrase"),
                     ("p", "password"),
                 ];
                 if ws.account.has_password {
@@ -307,10 +330,11 @@ pub(crate) fn build_footer_lines(
                 }
                 hints.extend([
                     ("n", "previews"),
+                    ("i", "typing"),
+                    ("v", "receipts"),
                     ("t", "theme"),
                     ("u", "unlink"),
                     ("Esc", "back"),
-                    ("?", "shortcuts"),
                     ("q", "quit"),
                 ]);
                 return two_tone_footer_lines(&hints, width, p, false);

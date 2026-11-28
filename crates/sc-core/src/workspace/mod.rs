@@ -95,6 +95,7 @@ pub(crate) fn insert_char(ws: &mut WorkspaceState, ch: char) -> Vec<Effect> {
         if let Some(chat) = ws.active_conversation_mut() {
             chat.draft.push(ch);
         }
+        return ws.maybe_emit_typing(true);
     }
     Vec::new()
 }
@@ -456,7 +457,7 @@ pub(crate) fn open_chat_effects(
             });
         }
         if had_unread {
-            effects.push(Effect::MarkRead { chat_id });
+            ws.push_read_effects(&mut effects, chat_id);
         }
     }
     effects

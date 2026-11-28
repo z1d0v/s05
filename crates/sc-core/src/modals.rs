@@ -4,6 +4,7 @@
 
 use crate::app::{AppState, Effect, Modal};
 use crate::field_gate::GateKey;
+use crate::forward::{handle_delete_network_confirm, handle_forward_modal, handle_unlink};
 use crate::help::{help_max_scroll, HELP_SECTIONS};
 use crate::media::AttachStage;
 use crate::media_modals::{
@@ -21,6 +22,8 @@ use crate::workspace::{self, Conversation};
 pub(crate) fn handle_modal_key(state: &mut AppState, key: GateKey) -> Vec<Effect> {
     match &state.modal {
         Some(Modal::UnlinkConfirm { .. }) => handle_unlink(state, key),
+        Some(Modal::DeleteNetworkConfirm { .. }) => handle_delete_network_confirm(state, key),
+        Some(Modal::ForwardMessage(_)) => handle_forward_modal(state, key),
         Some(Modal::Help { .. }) => handle_help(state, key),
         Some(Modal::ContactCard { .. }) => handle_contact_card(state, key),
         Some(Modal::ConfirmContactAction { .. }) => handle_confirm_contact(state, key),
@@ -38,36 +41,12 @@ pub(crate) fn handle_modal_key(state: &mut AppState, key: GateKey) -> Vec<Effect
     }
 }
 
-fn handle_unlink(state: &mut AppState, key: GateKey) -> Vec<Effect> {
-    let Some(Modal::UnlinkConfirm { input }) = &mut state.modal else {
-        return Vec::new();
-    };
-    match key {
-        GateKey::Backspace => {
-            input.pop();
-            Vec::new()
-        }
-        GateKey::Esc => {
-            state.notice = None;
-            state.modal = None;
-            Vec::new()
-        }
-        GateKey::Enter => {
-            if input == "UNLINK" {
-                vec![Effect::UnlinkDevice]
-            } else {
-                state.notice = Some("Type UNLINK to confirm".to_string());
-                Vec::new()
-            }
-        }
-        _ => Vec::new(),
-    }
-}
-
 /// Route pasted text into an active modal field; returns `true` if a modal was open.
 pub(crate) fn paste_into_modal(modal: &mut Option<Modal>, cleaned: &str) -> bool {
     match modal {
-        Some(Modal::UnlinkConfirm { input }) => input.push_str(cleaned),
+        Some(Modal::UnlinkConfirm { input } | Modal::DeleteNetworkConfirm { input }) => {
+            input.push_str(cleaned)
+        }
         Some(Modal::Help {
             query,
             scroll,
@@ -142,7 +121,9 @@ pub(crate) fn paste_into_modal(modal: &mut Option<Modal>, cleaned: &str) -> bool
 /// Insert a typed character into an active modal text field; returns `true` if consumed.
 pub(crate) fn insert_into_modal(modal: &mut Option<Modal>, ch: char) -> bool {
     match modal {
-        Some(Modal::UnlinkConfirm { input }) => input.push(ch),
+        Some(Modal::UnlinkConfirm { input } | Modal::DeleteNetworkConfirm { input }) => {
+            input.push(ch)
+        }
         Some(Modal::Help {
             query,
             scroll,

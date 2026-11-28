@@ -46,7 +46,7 @@ pub fn can_manual_resend(status: SendStatus) -> bool {
 /// User-facing status notice when a send finishes as `Unknown` or `Failed`.
 pub fn send_outcome_notice(status: SendStatus, error: Option<&str>) -> Option<String> {
     match status {
-        SendStatus::Pending | SendStatus::Sent | SendStatus::Sending => None,
+        SendStatus::Pending | SendStatus::Sent | SendStatus::Read | SendStatus::Sending => None,
         SendStatus::Unknown => {
             Some("Delivery could not be confirmed. Not sent again automatically.".to_string())
         }

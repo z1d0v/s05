@@ -529,3 +529,119 @@ fn tab_syncs_sidebar_cursor_and_arrows_switch_pane_focus() {
     update(&mut st, InputEvent::Key(GateKey::Esc));
     assert!(!st.workspace().is_some_and(|w| w.side_list_focused()));
 }
+
+#[test]
+fn unfocused_active_chat_keeps_unread_and_arms_new_divider_on_focus_return() {
+    let mut st = sample_workspace();
+    // Open Ada's chat and clear initial unread state.
+    update(&mut st, InputEvent::Key(GateKey::Enter));
+    let ada_id = st
+        .workspace()
+        .and_then(|w| w.active_conversation().map(|c| c.id.clone()))
+        .unwrap_or_default();
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation().map(|c| c.unread_count)),
+        Some(0)
+    );
+
+    // Terminal loses focus (user switched workspace).
+    assert!(update(&mut st, InputEvent::Focus(false)).is_empty());
+    update(
+        &mut st,
+        InputEvent::Tick {
+            now_ms: 10_000,
+            wall_epoch_ms: 1_700_000_010_000,
+        },
+    );
+
+    // Incoming message arrives in the active chat while unfocused.
+    if let Some(ws) = st.workspace_mut() {
+        ws.apply_incoming(
+            &ada_id,
+            "Ada",
+            false,
+            false,
+            ChatMessage {
+                id: "m-away".to_string(),
+                hash: None,
+                library_id: 99,
+                sent_at_ms: 1_700_000_010_000,
+                sender_label: "Ada".to_string(),
+                text: "Missed me?".to_string(),
+                mine: false,
+                unread: false,
+                timestamp_label: String::new(),
+                status: None,
+                reply_to_library_id: None,
+                reply_to_text: None,
+                unsupported: false,
+                history: false,
+                files: Vec::new(),
+                voice: false,
+                local_path: None,
+                attempt_id: None,
+                upload: None,
+                failure_reason: None,
+                reactions: Vec::new(),
+            },
+        );
+        let chat = &ws.conversations[0];
+        assert_eq!(chat.unread_count, 1);
+        assert!(chat.messages.iter().any(|m| m.id == "m-away" && m.unread));
+        let div = ws.unread_divider.as_ref();
+        assert!(div.is_some_and(|d| d.first_unread_id == "m-away" && d.expires_at_ms == u64::MAX));
+    }
+
+    // Even after 20s away, the divider stays pinned and unread count stays intact.
+    update(
+        &mut st,
+        InputEvent::Tick {
+            now_ms: 30_000,
+            wall_epoch_ms: 1_700_000_030_000,
+        },
+    );
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation().map(|c| c.unread_count)),
+        Some(1)
+    );
+    assert!(st
+        .workspace()
+        .and_then(|w| w.unread_divider.as_ref())
+        .is_some());
+
+    // Returning focus arms the 5s `New` divider countdown, clears unread, and emits MarkRead + ReadReceipt.
+    let fx = update(&mut st, InputEvent::Focus(true));
+    assert!(fx
+        .iter()
+        .any(|e| matches!(e, Effect::MarkRead { chat_id } if chat_id == &ada_id)));
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::SendReadReceipt { chat_id, timestamps }
+            if chat_id == &ada_id && timestamps.contains(&1_700_000_010_000)
+    )));
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation().map(|c| c.unread_count)),
+        Some(0)
+    );
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.unread_divider.as_ref().map(|d| d.expires_at_ms)),
+        Some(30_000 + UNREAD_DIVIDER_TTL_MS)
+    );
+
+    // 5 seconds later, the `New` divider expires cleanly.
+    update(
+        &mut st,
+        InputEvent::Tick {
+            now_ms: 30_000 + UNREAD_DIVIDER_TTL_MS,
+            wall_epoch_ms: 1_700_000_035_000,
+        },
+    );
+    assert!(st
+        .workspace()
+        .and_then(|w| w.unread_divider.as_ref())
+        .is_none());
+}

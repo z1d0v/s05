@@ -53,7 +53,8 @@ pub(crate) fn render_chat_pane(
         None
     };
 
-    let reply_bar_h: u16 = if ws.reply_to.is_some() && !gated_request {
+    let peer_typing = !gated_request && chat.is_peer_typing(ws.now_ms);
+    let reply_bar_h: u16 = if !gated_request && (ws.reply_to.is_some() || peer_typing) {
         1
     } else {
         0
@@ -93,18 +94,25 @@ pub(crate) fn render_chat_pane(
 
     render_transcript(theme, ws, chat, p, total_width, parts[1], frame);
 
-    if let Some((_, ref preview)) = ws.reply_to {
-        if reply_bar_h > 0 {
-            let label = format!("Replying to: {}", sanitize_display(preview));
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    fit_width(&label, parts[2].width as usize),
-                    muted_style(p),
-                )))
-                .style(bg_style(p)),
-                parts[2],
-            );
-        }
+    if reply_bar_h > 0 {
+        let label = if let Some((_, ref preview)) = ws.reply_to {
+            format!("Replying to: {}", sanitize_display(preview))
+        } else {
+            format!("{} is typing…", sanitize_display(&chat.display_title()))
+        };
+        let style = if ws.reply_to.is_some() {
+            muted_style(p)
+        } else {
+            green_style(p)
+        };
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                fit_width(&label, parts[2].width as usize),
+                style,
+            )))
+            .style(bg_style(p)),
+            parts[2],
+        );
     }
 
     if composer_h > 0 {
@@ -361,6 +369,7 @@ fn format_status_tag(msg: &sc_core::workspace::ChatMessage, p: Palette) -> (Stri
                     None => (format!("{size_str} · sending"), muted_style(p)),
                 },
                 Some(SendStatus::Sent) | None => (format!("{size_str} · sent"), muted_style(p)),
+                Some(SendStatus::Read) => (format!("{size_str} · read"), muted_style(p)),
                 Some(SendStatus::Unknown) => (format!("{size_str} · unknown"), warn_style(p)),
                 Some(SendStatus::Failed) => {
                     let text = if let Some(ref why) = msg.failure_reason {
@@ -383,6 +392,7 @@ fn format_status_tag(msg: &sc_core::workspace::ChatMessage, p: Palette) -> (Stri
             Some(SendStatus::Pending) => ("not sent".to_string(), warn_style(p)),
             Some(SendStatus::Sending) => ("sending".to_string(), muted_style(p)),
             Some(SendStatus::Sent) => ("sent".to_string(), muted_style(p)),
+            Some(SendStatus::Read) => ("read".to_string(), muted_style(p)),
             Some(SendStatus::Unknown) => ("unknown".to_string(), warn_style(p)),
             Some(SendStatus::Failed) => ("failed".to_string(), error_style(p)),
             None => (String::new(), muted_style(p)),

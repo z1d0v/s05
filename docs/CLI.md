@@ -12,8 +12,9 @@ object per line as NDJSON).
 ## Running Alongside the TUI
 
 - If the interactive TUI is already open on the same store, `list`, `read`,
-  `send`, `listen`, and `whoami` connect through the store's mode-`0600`
-  `control.sock` automatically — including on password-protected stores.
+  `send`, `listen`, `whoami`, `devices`, and `profile` connect through the
+  store's mode-`0600` `control.sock` automatically — including on
+  password-protected stores.
 - If the TUI is closed, commands open the store directly:
   - **Keyring stores** unlock automatically via Secret Service.
   - **Passphrase stores** unlock with `--password-stdin` or `--password-file PATH`.
@@ -53,8 +54,10 @@ Session network automatically when running standalone (shows a transient
 `Syncing...` status on stderr when stderr is a terminal).
 
 ```bash
-session-cli [--store /abs/path] list [--password-stdin | --password-file PATH]
+session-cli [--store /abs/path] list [--unread] [--password-stdin | --password-file PATH]
 ```
+
+Pass `--unread` to return only conversations with `unread > 0`.
 
 ```json
 {
@@ -91,8 +94,11 @@ Returns up to 50 messages by default (`--limit 1..=200`). Exits `1` if the
 conversation does not exist or the ONS username cannot be resolved.
 
 ```bash
-session-cli [--store /abs/path] read --chat TARGET [--limit N] [--since ID] [--password-stdin | --password-file PATH]
+session-cli [--store /abs/path] read --chat TARGET [--unread] [--limit N] [--since ID] [--password-stdin | --password-file PATH]
 ```
+
+Pass `--unread` to return only unread incoming messages (still marks the
+conversation as read).
 
 ```json
 {
@@ -118,7 +124,8 @@ session-cli [--store /abs/path] read --chat TARGET [--limit N] [--since ID] [--p
 
 ### `send`
 
-Send a text message and wait for recipient-swarm storage confirmation. `--chat`
+Send a text message or file attachment (`--file`, up to 10 MB, with optional
+`--text` caption) and wait for recipient-swarm storage confirmation. `--chat`
 accepts a 66-character `05...` Session Account ID, a Session Username (ONS,
 resolved over onion routing), or `"Note to Self"` (local-only, always sends
 strictly to your own account). Use `--text -` to read multi-line message text
@@ -127,6 +134,7 @@ if the store is password protected).
 
 ```bash
 session-cli [--store /abs/path] send --chat TARGET --text "Hello"
+session-cli [--store /abs/path] send --chat TARGET --file /path/to/file.png [--text "Caption"]
 printf 'Line 1\nLine 2\n' | session-cli [--store /abs/path] send --chat TARGET --text -
 ```
 
@@ -169,6 +177,51 @@ session-cli [--store /abs/path] whoami [--password-stdin | --password-file PATH]
   "ok": true,
   "sessionId": "05...",
   "displayName": "Ada",
+  "mode": "keyring",
+  "store": "/abs/path"
+}
+```
+
+### `devices`
+
+List Protocol v2 linked devices for the active account as JSON.
+
+```bash
+session-cli [--store /abs/path] devices [--password-stdin | --password-file PATH]
+```
+
+```json
+{
+  "ok": true,
+  "devices": [
+    {
+      "id": "...",
+      "type": "c",
+      "description": "workstation",
+      "version": "0.9.2",
+      "current": true,
+      "state": "registered",
+      "timestamp": 1730000000
+    }
+  ]
+}
+```
+
+### `profile`
+
+Inspect or update the active account's display name (`--name`) and profile
+picture (`--photo PATH`, PNG/JPEG/WebP/GIF up to 4 MB, or `--remove-photo`).
+
+```bash
+session-cli [--store /abs/path] profile [--name NAME] [--photo PATH | --remove-photo] [--password-stdin | --password-file PATH]
+```
+
+```json
+{
+  "ok": true,
+  "sessionId": "05...",
+  "displayName": "Ada",
+  "hasPhoto": true,
   "mode": "keyring",
   "store": "/abs/path"
 }

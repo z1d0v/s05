@@ -465,6 +465,18 @@ fn post_unlock_mode(store: &OpenStore) -> AppMode {
         .ok()
         .flatten()
         .is_none_or(|v| v != "false");
+    let typing_indicators = store
+        .db
+        .get_ui_state("typing_indicators")
+        .ok()
+        .flatten()
+        .is_none_or(|v| v != "false");
+    let read_receipts = store
+        .db
+        .get_ui_state("read_receipts")
+        .ok()
+        .flatten()
+        .is_none_or(|v| v != "false");
     match store.db.read_account() {
         Ok(acc) if acc.linked => {
             let mut ws = WorkspaceState::new(AccountInfo {
@@ -473,6 +485,8 @@ fn post_unlock_mode(store: &OpenStore) -> AppMode {
                 has_password,
             });
             ws.notify_preview = notify_preview;
+            ws.typing_indicators = typing_indicators;
+            ws.read_receipts = read_receipts;
             ws.memory_only = memory_only;
             ws.initial_chat_pending = true;
             AppMode::Workspace(Box::new(ws))

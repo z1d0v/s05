@@ -12,18 +12,8 @@ use crate::policy::{
     close_block_window, drop_expired_windows, is_hidden_by_block, is_hidden_by_forget_cutoff,
     open_block_window, BlockWindow, UNSUPPORTED_PLACEHOLDER,
 };
+use crate::profile_extras::mark_before_cutoff_as_history;
 use crate::workspace::{ChatMessage, Conversation, NetworkStatus, SendStatus, WorkspaceState};
-
-fn mark_before_cutoff_as_history(chat: &mut Conversation) {
-    if chat.forget_before_ms <= 0 {
-        return;
-    }
-    for msg in &mut chat.messages {
-        if msg.sent_at_ms > 0 && msg.sent_at_ms <= chat.forget_before_ms {
-            msg.history = true;
-        }
-    }
-}
 
 impl WorkspaceState {
     pub fn apply_swarm_status(&mut self, reached: bool) {
@@ -64,9 +54,15 @@ impl WorkspaceState {
                 if old.last_activity_ms > next.last_activity_ms {
                     next.last_activity_ms = old.last_activity_ms;
                 }
+                if !self.terminal_focused && old.unread_count > next.unread_count {
+                    next.unread_count = old.unread_count;
+                }
             }
             next.muted = next.is_muted_at(now_secs);
-            if active_id.as_deref() == Some(next.id.as_str()) && !next.is_pending_request_gate() {
+            if self.terminal_focused
+                && active_id.as_deref() == Some(next.id.as_str())
+                && !next.is_pending_request_gate()
+            {
                 next.unread_count = 0;
             }
             mark_before_cutoff_as_history(&mut next);
@@ -114,6 +110,9 @@ impl WorkspaceState {
                 m.history = true;
                 m.upload = None; // reloaded messages never keep stale upload bars.
                 if let Some(old) = find_matching_message(&prev_messages, &m) {
+                    if old.unread {
+                        m.unread = true;
+                    }
                     if m.reply_to_text.is_none() {
                         m.reply_to_text = old.reply_to_text.clone();
                     }
@@ -132,8 +131,8 @@ impl WorkspaceState {
                                 att.download_missing || prev_att.download_missing;
                         }
                     }
-                    if old.status == Some(SendStatus::Sent) {
-                        m.status = Some(SendStatus::Sent);
+                    if matches!(old.status, Some(SendStatus::Sent | SendStatus::Read)) {
+                        m.status = old.status;
                     } else if old.status == Some(SendStatus::Sending) && old.attempt_id.is_some() {
                         m.status = old.status;
                         m.attempt_id = old.attempt_id.clone();
@@ -221,7 +220,8 @@ impl WorkspaceState {
         }
 
         let active_id = self.active_conversation().map(|c| c.id.clone());
-        let is_viewing = active_id.as_deref() == Some(chat_id);
+        let is_active = active_id.as_deref() == Some(chat_id);
+        let is_viewing = self.terminal_focused && is_active;
 
         let idx = self.ensure_conversation(chat_id, chat_title, is_self, is_request);
         let chat = &mut self.conversations[idx];
@@ -268,7 +268,7 @@ impl WorkspaceState {
                 existing.files = msg.files;
             }
             if let Some(next_status) = msg.status {
-                if existing.status != Some(SendStatus::Sent) {
+                if !matches!(existing.status, Some(SendStatus::Sent | SendStatus::Read)) {
                     existing.status = Some(next_status);
                     if next_status == SendStatus::Sent {
                         existing.upload = None;
@@ -279,15 +279,22 @@ impl WorkspaceState {
             return false;
         }
 
+        let mut pin_unread_id: Option<String> = None;
         if !msg.mine && (!is_viewing || chat.is_pending_request_gate()) {
             msg.unread = true;
             chat.unread_count = chat.unread_count.saturating_add(1);
+            if is_active && !self.terminal_focused && !chat.is_pending_request_gate() {
+                pin_unread_id = Some(msg.id.clone());
+            }
         } else if !msg.mine && is_viewing {
             chat.unread_count = 0;
         }
         chat.last_activity_ms = chat.last_activity_ms.max(msg.sent_at_ms);
         chat.messages.push(msg);
         sort_messages_chronologically(&mut chat.messages);
+        if let Some(msg_id) = pin_unread_id {
+            self.pin_unfocused_unread_divider(chat_id, &msg_id);
+        }
         true
     }
 
@@ -448,22 +455,6 @@ impl WorkspaceState {
         self.clamp_selected_message();
     }
 
-    pub fn remove_message_by_id(&mut self, chat_id: &str, msg_id: &str) {
-        if let Some(chat) = self.conversations.iter_mut().find(|c| c.id == chat_id) {
-            chat.messages.retain(|m| m.id != msg_id);
-        }
-        self.clamp_selected_message();
-    }
-
-    pub fn apply_unread(&mut self, chat_id: &str, unread: usize) {
-        let keep_read = self
-            .active_conversation()
-            .is_some_and(|c| c.id == chat_id && !c.is_pending_request_gate());
-        if let Some(chat) = self.conversations.iter_mut().find(|c| c.id == chat_id) {
-            chat.unread_count = if keep_read { 0 } else { unread };
-        }
-    }
-
     fn ensure_conversation(
         &mut self,
         chat_id: &str,
@@ -487,7 +478,7 @@ impl WorkspaceState {
             .map_or(0, |last| self.list_cursor.min(last));
     }
 
-    fn clamp_selected_message(&mut self) {
+    pub(crate) fn clamp_selected_message(&mut self) {
         if let Some(cur) = self.selected_message {
             let count = self
                 .active_conversation()

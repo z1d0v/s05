@@ -27,19 +27,35 @@ fn default_read_limit() -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ControlRequest {
-    List,
+    List {
+        #[serde(default)]
+        unread: bool,
+    },
     Read {
         chat: String,
         #[serde(default = "default_read_limit")]
         limit: u32,
         #[serde(default)]
         since: Option<i64>,
+        #[serde(default)]
+        unread: bool,
     },
     Send {
         chat: String,
         text: String,
+        #[serde(default)]
+        file: Option<String>,
     },
     Whoami,
+    Devices,
+    ProfileInfo,
+    SetProfileName {
+        name: String,
+    },
+    SetProfilePhoto {
+        path: String,
+    },
+    RemoveProfilePhoto,
     ResolveOns {
         name: String,
     },
@@ -289,7 +305,11 @@ mod tests {
             let sock = control_socket_path(&dir);
             assert!(symlink("/tmp/nonexistent-target", &sock).is_ok());
             assert!(ControlServer::bind(&dir).is_err());
-            assert!(try_send_control(&dir, &ControlRequest::List).await.is_err());
+            assert!(
+                try_send_control(&dir, &ControlRequest::List { unread: false })
+                    .await
+                    .is_err()
+            );
             let _ = std::fs::remove_file(&sock);
 
             let Ok(server) = ControlServer::bind(&dir) else {

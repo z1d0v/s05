@@ -18,9 +18,12 @@ use crate::effects::EffectRunner;
 /// Kind of in-flight live control request waiting for a `session-client` reply.
 #[derive(Debug)]
 pub enum PendingControlKind {
-    List,
-    Read { since: Option<i64> },
+    List { unread: bool },
+    Read { since: Option<i64>, unread: bool },
     Send { chat: String },
+    Devices,
+    ProfileName,
+    ProfilePhoto,
     Ons,
 }
 
@@ -77,6 +80,69 @@ pub async fn dispatch_live_control(
             }
             return;
         }
+        ControlRequest::ProfileInfo => {
+            if let Some(acct) = state.account() {
+                let mode = if state.workspace().is_some_and(|w| w.memory_only) {
+                    "memory"
+                } else if acct.has_password {
+                    "passphrase"
+                } else {
+                    "keyring"
+                };
+                let has_photo = state.workspace().is_some_and(|w| w.has_profile_photo);
+                let _ = reply.send(ControlResponse {
+                    exit_code: 0,
+                    payload: json!({
+                        "ok": true,
+                        "sessionId": acct.session_id,
+                        "displayName": acct.display_name,
+                        "hasPhoto": has_photo,
+                        "mode": mode,
+                        "store": runner.store_dir().to_string_lossy(),
+                    }),
+                    error: None,
+                });
+            } else {
+                let _ = reply.send(err_response("No linked account in store."));
+            }
+            return;
+        }
+        ControlRequest::Devices => {
+            let id = runner.next_cmd_id("ctrl-dev");
+            (
+                id.clone(),
+                HelperCommand::ListDevices { id },
+                PendingControlKind::Devices,
+                Duration::from_secs(10),
+            )
+        }
+        ControlRequest::SetProfileName { name } => {
+            let id = runner.next_cmd_id("ctrl-rename");
+            (
+                id.clone(),
+                HelperCommand::Rename { id, name },
+                PendingControlKind::ProfileName,
+                Duration::from_secs(15),
+            )
+        }
+        ControlRequest::SetProfilePhoto { path } => {
+            let id = runner.next_cmd_id("ctrl-photo");
+            (
+                id.clone(),
+                HelperCommand::SetProfilePhoto { id, path },
+                PendingControlKind::ProfilePhoto,
+                Duration::from_secs(65),
+            )
+        }
+        ControlRequest::RemoveProfilePhoto => {
+            let id = runner.next_cmd_id("ctrl-rmphoto");
+            (
+                id.clone(),
+                HelperCommand::RemoveProfilePhoto { id },
+                PendingControlKind::ProfilePhoto,
+                Duration::from_secs(15),
+            )
+        }
         ControlRequest::Listen { .. } => {
             let _ = reply.send(err_response("Invalid listen dispatch."));
             return;
@@ -90,16 +156,21 @@ pub async fn dispatch_live_control(
                 Duration::from_secs(28),
             )
         }
-        ControlRequest::List => {
+        ControlRequest::List { unread } => {
             let id = runner.next_cmd_id("ctrl-list");
             (
                 id.clone(),
                 HelperCommand::ListConversations { id },
-                PendingControlKind::List,
+                PendingControlKind::List { unread },
                 Duration::from_secs(10),
             )
         }
-        ControlRequest::Read { chat, limit, since } => {
+        ControlRequest::Read {
+            chat,
+            limit,
+            since,
+            unread,
+        } => {
             let id = runner.next_cmd_id("ctrl-read");
             (
                 id.clone(),
@@ -109,11 +180,11 @@ pub async fn dispatch_live_control(
                     limit: limit.clamp(1, 200),
                     before_id: None,
                 },
-                PendingControlKind::Read { since },
+                PendingControlKind::Read { since, unread },
                 Duration::from_secs(10),
             )
         }
-        ControlRequest::Send { chat, text } => {
+        ControlRequest::Send { chat, text, file } => {
             let id = runner.next_cmd_id("ctrl-send");
             (
                 id.clone(),
@@ -121,7 +192,7 @@ pub async fn dispatch_live_control(
                     id,
                     to: chat.clone(),
                     text,
-                    path: None,
+                    path: file,
                     voice: false,
                     reply_to: None,
                 },
@@ -160,12 +231,22 @@ pub fn resolve_pending_control(
             error,
         } => {
             if let Some(entry) = pending.remove(id) {
+                let unread_only = matches!(entry.kind, PendingControlKind::List { unread: true });
+                let list: Vec<_> = if unread_only {
+                    conversations
+                        .iter()
+                        .filter(|c| c.unread > 0)
+                        .cloned()
+                        .collect()
+                } else {
+                    conversations.clone()
+                };
                 let _ = entry.reply.send(ControlResponse {
                     exit_code: if *ok { 0 } else { 1 },
                     payload: json!({
                         "ok": ok,
                         "synced": true,
-                        "conversations": conversations,
+                        "conversations": list,
                     }),
                     error: error.clone(),
                 });
@@ -176,6 +257,7 @@ pub fn resolve_pending_control(
             who,
             ok,
             found,
+            unread,
             has_more,
             messages,
             error,
@@ -193,18 +275,12 @@ pub fn resolve_pending_control(
                     });
                     return None;
                 }
-                let since = match entry.kind {
-                    PendingControlKind::Read { since } => since,
-                    _ => None,
+                let (since, unread_only) = match entry.kind {
+                    PendingControlKind::Read { since, unread } => (since, unread),
+                    _ => (None, false),
                 };
-                let filtered: Vec<_> = match since {
-                    Some(min_id) => messages
-                        .iter()
-                        .filter(|m| m.library_id > min_id)
-                        .cloned()
-                        .collect(),
-                    None => messages.clone(),
-                };
+                let filtered =
+                    crate::cli_extras::filter_read_messages(messages, since, unread_only, *unread);
                 let _ = entry.reply.send(ControlResponse {
                     exit_code: if *ok { 0 } else { 1 },
                     payload: json!({
@@ -240,6 +316,7 @@ pub fn resolve_pending_control(
                 let ok = status == SendStatus::Sent;
                 let state_str = match status {
                     SendStatus::Sent => "sent",
+                    SendStatus::Read => "read",
                     SendStatus::Failed => "failed",
                     SendStatus::Unknown => "unknown",
                     SendStatus::Pending => "pending",
@@ -258,6 +335,62 @@ pub fn resolve_pending_control(
                         "error": send_ev.error,
                     }),
                     error: send_ev.error.clone(),
+                });
+            }
+        }
+        HelperEvent::Devices {
+            id,
+            ok,
+            devices,
+            error,
+        } => {
+            if let Some(entry) = pending.remove(id) {
+                let _ = entry.reply.send(ControlResponse {
+                    exit_code: if *ok { 0 } else { 1 },
+                    payload: json!({
+                        "ok": ok,
+                        "devices": devices,
+                    }),
+                    error: error.clone(),
+                });
+            }
+        }
+        HelperEvent::Profile {
+            id: Some(id),
+            name,
+            has_photo,
+            ok,
+            error,
+            ..
+        } => {
+            if let Some(entry) = pending.remove(id) {
+                let ok_val = ok.unwrap_or(true);
+                let _ = entry.reply.send(ControlResponse {
+                    exit_code: if ok_val { 0 } else { 1 },
+                    payload: json!({
+                        "ok": ok_val,
+                        "displayName": name,
+                        "hasPhoto": has_photo.unwrap_or(false),
+                    }),
+                    error: error.clone(),
+                });
+            }
+        }
+        HelperEvent::PhotoSet {
+            id,
+            ok,
+            has_photo,
+            error,
+            ..
+        } => {
+            if let Some(entry) = pending.remove(id) {
+                let _ = entry.reply.send(ControlResponse {
+                    exit_code: if *ok { 0 } else { 1 },
+                    payload: json!({
+                        "ok": ok,
+                        "hasPhoto": has_photo,
+                    }),
+                    error: error.clone(),
                 });
             }
         }
@@ -301,8 +434,11 @@ pub fn fail_all_pending(pending: &mut HashMap<String, PendingControl>, reason: &
                 }),
                 error: Some(reason.to_string()),
             },
-            PendingControlKind::List
+            PendingControlKind::List { .. }
             | PendingControlKind::Read { .. }
+            | PendingControlKind::Devices
+            | PendingControlKind::ProfileName
+            | PendingControlKind::ProfilePhoto
             | PendingControlKind::Ons => err_response(reason),
         };
         let _ = entry.reply.send(resp);
@@ -330,8 +466,11 @@ pub fn expire_pending_control(pending: &mut HashMap<String, PendingControl>) {
                     }),
                     error: Some("Delivery could not be confirmed.".to_string()),
                 },
-                PendingControlKind::List
+                PendingControlKind::List { .. }
                 | PendingControlKind::Read { .. }
+                | PendingControlKind::Devices
+                | PendingControlKind::ProfileName
+                | PendingControlKind::ProfilePhoto
                 | PendingControlKind::Ons => err_response("Request timed out."),
             };
             let _ = entry.reply.send(resp);
