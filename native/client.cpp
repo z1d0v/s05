@@ -374,15 +374,148 @@ std::unordered_map<std::string, bool> seen_blocked_poll;
 std::unordered_map<std::string, int> seen_unread_poll;
 std::unordered_map<std::string, std::string> seen_windows_poll;
 std::unordered_map<std::string, std::string> seen_convo_poll;
+fs::path g_display_cache_dir;
+std::mutex avatar_mu;
+std::unordered_map<std::string, std::pair<std::string, std::string>> avatar_cached;
+std::unordered_set<std::string> avatar_fetching;
 
 void emit_frame(const nlohmann::json& payload);
 void remember_blocked(const std::string& sender, bool blocked);
+bool write_display_file(const fs::path& path, const std::vector<std::byte>& bytes);
+
+bool valid_avatar_id(const std::string& id) {
+    if (id.size() != 66) {
+        return false;
+    }
+    return std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+}
+
+std::string avatar_ext_for(const std::vector<std::byte>& bytes) {
+    auto b = [&](std::size_t i) -> unsigned char { return static_cast<unsigned char>(bytes[i]); };
+    if (bytes.size() >= 8 && b(0) == 0x89 && b(1) == 'P' && b(2) == 'N' && b(3) == 'G' && b(4) == 0x0D && b(5) == 0x0A && b(6) == 0x1A && b(7) == 0x0A) {
+        return ".png";
+    }
+    if (bytes.size() >= 3 && b(0) == 0xFF && b(1) == 0xD8 && b(2) == 0xFF) {
+        return ".jpg";
+    }
+    if (bytes.size() >= 12 && b(0) == 'R' && b(1) == 'I' && b(2) == 'F' && b(3) == 'F' && b(8) == 'W' && b(9) == 'E' && b(10) == 'B' && b(11) == 'P') {
+        return ".webp";
+    }
+    if (bytes.size() >= 6 && b(0) == 'G' && b(1) == 'I' && b(2) == 'F' && b(3) == '8' && (b(4) == '7' || b(4) == '9') && b(5) == 'a') {
+        return ".gif";
+    }
+    return {};
+}
+
+void remove_avatar_files(const std::string& id, const std::string& keep_ext = {}) {
+    if (!valid_avatar_id(id)) {
+        return;
+    }
+    fs::path dir;
+    {
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        dir = g_display_cache_dir;
+        if (keep_ext.empty()) {
+            avatar_cached.erase(id);
+        }
+    }
+    if (dir.empty()) {
+        return;
+    }
+    std::error_code ec;
+    for (const char* ext : {".png", ".jpg", ".webp", ".gif"}) {
+        if (!keep_ext.empty() && keep_ext == ext) {
+            continue;
+        }
+        fs::remove(dir / ("avatar-" + id + ext), ec);
+    }
+}
+
+std::string lookup_cached_avatar(const std::string& id, const std::string& pic_url) {
+    if (!valid_avatar_id(id)) {
+        return {};
+    }
+    if (pic_url.empty()) {
+        remove_avatar_files(id);
+        return {};
+    }
+    std::string candidate;
+    {
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        const auto it = avatar_cached.find(id);
+        if (it != avatar_cached.end() && it->second.first == pic_url) {
+            candidate = it->second.second;
+        }
+    }
+    if (!candidate.empty()) {
+        std::error_code ec;
+        if (fs::is_regular_file(candidate, ec)) {
+            return candidate;
+        }
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        avatar_cached.erase(id);
+    }
+    return {};
+}
+
+void prefetch_contact_avatar(
+        session::client::Client* live,
+        const session::client::ConversationId& cid,
+        const std::string& pic_url) {
+    const std::string id = cid.to_string();
+    if (!live || !valid_avatar_id(id)) {
+        return;
+    }
+    if (pic_url.empty()) {
+        remove_avatar_files(id);
+        return;
+    }
+    if (!lookup_cached_avatar(id, pic_url).empty()) {
+        return;
+    }
+    fs::path dir;
+    const std::string fetch_key = id + "|" + pic_url;
+    {
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        if (g_display_cache_dir.empty() || !avatar_fetching.insert(fetch_key).second) {
+            return;
+        }
+        dir = g_display_cache_dir;
+    }
+    try {
+        live->profile_picture(cid, [id, pic_url, fetch_key, dir](auto got) {
+            auto done = [&]() {
+                std::lock_guard<std::mutex> lock(avatar_mu);
+                avatar_fetching.erase(fetch_key);
+            };
+            try {
+                if (got && *got && !(*got)->empty() && (*got)->size() <= 4 * 1024 * 1024) {
+                    const std::string ext = avatar_ext_for(**got);
+                    if (!ext.empty()) {
+                        const fs::path path = dir / ("avatar-" + id + ext);
+                        if (write_display_file(path, **got)) {
+                            remove_avatar_files(id, ext);
+                            std::lock_guard<std::mutex> lock(avatar_mu);
+                            avatar_cached.insert_or_assign(id, std::make_pair(pic_url, path.string()));
+                        }
+                    }
+                }
+            } catch (...) {
+            }
+            done();
+        });
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        avatar_fetching.erase(fetch_key);
+    }
+}
 
 void clear_contact_caches(const std::string& id) {
     if (id.empty()) {
         return;
     }
     remember_blocked(id, false);
+    remove_avatar_files(id);
     {
         std::lock_guard<std::mutex> lock(nick_mu);
         seen_nicks.erase(id);
@@ -964,7 +1097,12 @@ nlohmann::json reactions_json(const session::client::Message& message) {
     return out;
 }
 
-void print_incoming(const session::client::Message& message, bool request, const std::string& name, bool history = false) {
+void print_incoming(
+        const session::client::Message& message,
+        bool request,
+        const std::string& name,
+        bool history = false,
+        const std::string& avatar = {}) {
     try {
         // Outgoing messages are this account's own sends, including ones another
         // linked device stored in our swarm. They belong in that conversation.
@@ -1062,6 +1200,9 @@ void print_incoming(const session::client::Message& message, bool request, const
             if (message.wire_expiry_seconds > 0) {
                 frame["expSeconds"] = message.wire_expiry_seconds;
             }
+            if (!avatar.empty() && !mine && !request && !history) {
+                frame["avatar"] = avatar;
+            }
             sc_native::annotate_incoming_send_state(frame, state_input);
             emit_frame(frame);
             return;
@@ -1107,8 +1248,9 @@ void present_added(session::client::Client* live, const session::client::Message
         return;
     }
     try {
-        live->dm(message.conversation, [message, request, history](session::Expected<std::optional<session::client::DM>> result) {
+        live->dm(message.conversation, [live, message, request, history](session::Expected<std::optional<session::client::DM>> result) {
             std::string name;
+            std::string avatar;
             if (result) {
                 const auto& found = *result;
                 if (found) {
@@ -1117,9 +1259,17 @@ void present_added(session::client::Client* live, const session::client::Message
                     } else if (!found->name.empty()) {
                         name = found->name;
                     }
+                    if (!request && !history && !message.outgoing && !found->blocked) {
+                        const std::string cid = message.conversation.to_string();
+                        const std::string& pic_url = found->picture.url;
+                        avatar = lookup_cached_avatar(cid, pic_url);
+                        if (avatar.empty() && !pic_url.empty()) {
+                            prefetch_contact_avatar(live, message.conversation, pic_url);
+                        }
+                    }
                 }
             }
-            print_incoming(message, request, name, history);
+            print_incoming(message, request, name, history, avatar);
         });
     } catch (const std::exception&) {
         print_incoming(message, request, {}, history);
@@ -1259,6 +1409,24 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     if (!cache_error) {
         ::chmod(attachment_cache.c_str(), 0700);
         client.set_cache_dir(attachment_cache);
+    }
+    {
+        std::lock_guard<std::mutex> lock(avatar_mu);
+        g_display_cache_dir = display_cache(db_path);
+    }
+    try {
+        const std::string self_hex = client.core.globals.session_id_hex();
+        for (const auto& chat : client.conversations(session::await)) {
+            if (chat.id().type() != session::client::ConversationId::Type::dm) {
+                continue;
+            }
+            const auto* dm = chat.dm();
+            if (!dm || dm->blocked || dm->request || chat.id().to_string() == self_hex) {
+                continue;
+            }
+            prefetch_contact_avatar(&client, chat.id(), dm->picture.url);
+        }
+    } catch (...) {
     }
     emit_frame({
             {"e", "ready"},
@@ -1846,6 +2014,10 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
                             }
                             const auto* dm = chat.dm();
                             const std::string cid = chat.id().to_string();
+                            const bool is_req = force_request || (dm && dm->request);
+                            if (dm && !is_req && !dm->blocked && cid != self_id) {
+                                prefetch_contact_avatar(&client, chat.id(), dm->picture.url);
+                            }
                             std::string preview;
                             try {
                                 auto recent = chat.messages(1, std::nullopt, session::await);

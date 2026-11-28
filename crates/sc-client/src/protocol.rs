@@ -426,6 +426,8 @@ pub struct WireMessage {
     pub stored: Option<bool>,
     #[serde(rename = "syncState", default)]
     pub sync_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 /// One full-history search hit returned by `search`.

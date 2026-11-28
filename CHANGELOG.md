@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-11-28
+
+### Added
+
+- Show contact profile avatar photos in desktop notifications (matching Session
+  Desktop) via the Freedesktop `image-path` hint, prefetched and cached from
+  `libsession`'s encrypted profile picture cache (`0600` in `display-cache/`),
+  with automatic fallback to the `session-cli` icon when no avatar is set, for
+  message requests, or when notification previews are disabled.
+
 ## [0.9.0] - 2026-11-28
 
 Initial public release of `session-cli`.
@@ -68,4 +78,5 @@ Initial public release of `session-cli`.
   Arch/Omarchy AUR `PKGBUILD` (`packaging/aur/`), and full verification suite
   (`scripts/verify.sh`).
 
+[0.9.1]: https://github.com/z1d0v/session-cli/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/z1d0v/session-cli/releases/tag/v0.9.0
