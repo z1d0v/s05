@@ -1,0 +1,38 @@
+session-cli
+Copyright (C) 2026 z1d0v
+
+This is an unofficial community client for Session. It is not affiliated with
+or endorsed by the Session Technology Foundation.
+
+Session is a trademark of its respective owner.
+
+Third-party native components statically built into the internal `session-client`
+helper (pinned commit in `native/LIBSESSION_COMMIT`, patches in `native/patches/`):
+
+- libsession (https://github.com/session-foundation/libsession) — GPL-3.0-or-later
+- session-router — GPL-3.0-or-later
+- oxen-libquic — LGPL-3.0-or-later
+- session-sqlite & SQLite3MultipleCiphers (sqlite3mc / SQLite) — MIT / Public Domain
+- libsodium — ISC
+- GnuTLS — LGPL-2.1-or-later
+- Nettle — LGPL-3.0-or-later OR GPL-2.0-or-later
+- GMP (GNU Multiple Precision Arithmetic Library) — LGPL-3.0-or-later OR GPL-2.0-or-later
+- libtasn1 — LGPL-2.1-or-later
+- libunistring — LGPL-3.0-or-later OR GPL-2.0-or-later
+- libidn2 — LGPL-3.0-or-later OR GPL-2.0-or-later
+- libngtcp2 — MIT
+- libevent — BSD-3-Clause
+- Protocol Buffers (protobuf) — BSD-3-Clause
+- zstd — BSD-3-Clause OR GPL-2.0-only
+- zlib — Zlib
+- simdutf — Apache-2.0 OR MIT
+- utf8proc — MIT
+- Howard Hinnant `date` — MIT
+- libvips — LGPL-2.1-or-later (with image/support libraries: libwebp [BSD-3-Clause],
+  libheif [LGPL-3.0-or-later], dav1d [BSD-2-Clause], libjpeg-turbo [IJG/BSD-3-Clause/Zlib],
+  libspng [BSD-2-Clause], cgif [MIT], LittleCMS / lcms2 [MIT], libexif [LGPL-2.1-or-later],
+  libimagequant [GPL-3.0-or-later], highway / libhwy [Apache-2.0], GLib [LGPL-2.1-or-later],
+  PCRE2 [BSD-3-Clause], libffi [MIT], Expat [MIT])
+
+Rust crate dependencies are declared in `Cargo.toml` / `Cargo.lock` and audited
+for license compatibility by `cargo-deny` (`deny.toml`).

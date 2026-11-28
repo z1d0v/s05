@@ -1,0 +1,114 @@
+diff --git a/include/session/client.hpp b/include/session/client.hpp
+--- a/include/session/client.hpp
++++ b/include/session/client.hpp
+@@ -289,6 +289,12 @@
+     bool retry_send(int64_t message_id, Conversation::upload_progress on_upload, await_t);
+     bool retry_send(int64_t message_id, await_t);
+ 
++    /// Stores the copy our other devices read, and only that copy.
++    /// The recipient copy is left alone. Does nothing unless that copy is
++    /// already stored and the sync copy is interrupted or failed, so a send
++    /// whose result is still unknown is not sent again.
++    bool sync_delivered(int64_t message_id, await_t);
++
+     /// Deletes one message from this device: its body, its decrypted content and everything it
+     /// recorded about its attachments go, and what is left says only that someone said something
+     /// here and when.
+@@ -1217,6 +1223,7 @@
+     void _fail_attachment_send(int64_t client_id, bool permanent = false);
+ 
+     bool _retry_send(int64_t client_id, Conversation::upload_progress on_upload);
++    bool _sync_delivered(int64_t client_id);
+ 
+     // Wraps a progress callback so each report reaches the application through the dispatcher, and
+     // returns an empty function when given one — so a download can skip reporting entirely rather
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -776,6 +776,10 @@
+     return retry_send(message_id, nullptr, await);
+ }
+ 
++bool Client::sync_delivered(int64_t message_id, await_t) {
++    return call_get([this, message_id] { return _sync_delivered(message_id); });
++}
++
+ void Client::message_debug(int64_t message_id, result_function<std::optional<std::string>> cb) {
+     _async([this, message_id] { return _message_debug(message_id); }, std::move(cb));
+ }
+@@ -4915,6 +4919,75 @@
+     return true;
+ }
+ 
++bool Client::_sync_delivered(int64_t client_id) {
++    for (const auto& [core_id, mapped] : _sync_sends) {
++        (void)core_id;
++        if (mapped == client_id)
++            return false;
++    }
++
++    std::string raw;
++    int64_t timestamp = 0;
++    {
++        auto c = core.database().conn();
++        auto row = c.prepared_maybe_get<int, std::optional<int>, std::optional<int>, int64_t>(
++                "SELECT outgoing, send_state, sync_send_state, timestamp FROM messages WHERE id = ?",
++                client_id);
++        if (!row)
++            return false;
++        auto [outgoing, state, sync_state, ts] = *row;
++        if (!outgoing || !state || !sync_state)
++            return false;
++        if (static_cast<SendState>(*state) != SendState::sent)
++            return false;
++        auto sync = static_cast<SendState>(*sync_state);
++        // pending and sending are still in this process. sent is already stored.
++        // interrupted and failed are the copies a dead process did not finish.
++        if (sync != SendState::interrupted && sync != SendState::failed)
++            return false;
++        auto stored = c.prepared_maybe_get<std::string>(
++                "SELECT content FROM message_raw_content WHERE message = ?", client_id);
++        if (!stored || stored->empty())
++            return false;
++        raw = std::move(*stored);
++        timestamp = ts;
++        c.prepared_exec(
++                "UPDATE messages SET sync_send_state = ? WHERE id = ?",
++                static_cast<int>(SendState::pending),
++                client_id);
++    }
++
++    SessionProtos::Content content;
++    if (!content.ParseFromString(raw)) {
++        auto c = core.database().conn();
++        c.prepared_exec(
++                "UPDATE messages SET sync_send_state = ? WHERE id = ?",
++                static_cast<int>(SendState::interrupted),
++                client_id);
++        return false;
++    }
++
++    int64_t sync_id = 0;
++    try {
++        sync_id = core.send_dm(core.globals.session_id(), content, from_epoch_ms(timestamp));
++    } catch (const std::exception& ex) {
++        log::warning(cat, "sync copy of message {} was not stored: {}", client_id, ex.what());
++        auto c = core.database().conn();
++        c.prepared_exec(
++                "UPDATE messages SET sync_send_state = ? WHERE id = ?",
++                static_cast<int>(SendState::interrupted),
++                client_id);
++        return false;
++    }
++
++    _sync_sends[sync_id] = client_id;
++    if (auto stashed = _early_status.extract(sync_id)) {
++        auto& [status, hash] = stashed.mapped();
++        _apply_send_status(client_id, status, true, opt_view(hash));
++    }
++    return true;
++}
++
+ // Opens the file a download is written to until it is known to be whole, and returns the name it
+ // claimed.  A save that dies partway leaves this rather than something that looks like the file the
+ // user asked for.

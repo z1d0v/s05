@@ -1,0 +1,318 @@
+//! Global and per-command `--help` / `help <command>` pages for `session-cli`.
+
+use crate::VERSION;
+
+/// Render the general CLI help text (includes current version).
+pub fn general_help() -> String {
+    format!(
+        r#"session-cli v{VERSION}
+
+Unofficial CLI client for the Session network, developed by z1d0v.
+Account: ~/.local/share/session-cli/store
+Settings: ~/.config/session-cli
+Cache: ~/.cache/session-cli
+XDG_DATA_HOME, XDG_CONFIG_HOME, and XDG_CACHE_HOME override those when absolute.
+
+Usage
+  session-cli [OPTIONS]
+  session-cli --theme session|muted|adaptive
+  session-cli --color auto|ansi|truecolor|never
+  session-cli --no-color
+  session-cli --links auto|on|off
+  session-cli --mode passphrase|keyring|memory
+  session-cli --dump [--mode memory] [--store /absolute/path]
+  session-cli [--store /absolute/path] <COMMAND> [OPTIONS]
+  session-cli help [COMMAND]
+  session-cli --version
+
+Commands (headless JSON; default to ~/.local/share/session-cli/store unless --store is given)
+  list      List conversations with unread counts and latest previews
+  read      Read messages in a conversation (default: latest 50)
+  send      Send a message to a Session Account ID, Session Username (ONS), or "Note to Self"
+  listen    Stream incoming messages as newline-delimited JSON (NDJSON)
+  whoami    Show the active Account ID, display name, and custody mode
+  create    Create a new account in a fresh store directory
+  link      Link an existing account from a 13-word recovery phrase on stdin
+  help      Show global help or help for a specific command
+  version   Print version and exit
+
+Notes
+  - Commands use the default account store (~/.local/share/session-cli/store,
+    or $XDG_DATA_HOME/session-cli/store) unless --store /absolute/path is given.
+  - On a password-protected store, headless commands work while the TUI is
+    running (via control.sock) or standalone with --password-stdin or
+    --password-file PATH.
+  - When stdout is a terminal, JSON is pretty-printed; when piped, JSON is
+    compact single-line output.
+  - Exit 0: success. Exit 1: missing/locked store, failed command, or unknown
+    send outcome. Exit 2: invalid usage (one plain line on stderr, empty stdout).
+
+Run `session-cli <command> --help` or `session-cli help <command>` for command details.
+"#
+    )
+}
+
+/// Return the dedicated help text for one subcommand, or `None` if unknown.
+pub fn command_help(command: &str) -> Option<String> {
+    let text = match command {
+        "list" => LIST_HELP,
+        "read" => READ_HELP,
+        "send" => SEND_HELP,
+        "listen" => LISTEN_HELP,
+        "whoami" => WHOAMI_HELP,
+        "create" => CREATE_HELP,
+        "link" => LINK_HELP,
+        _ => return None,
+    };
+    Some(text.to_string())
+}
+
+pub const LIST_HELP: &str = r#"session-cli list
+
+List conversations as JSON. Syncs from the Session network automatically
+before printing (instant when the TUI is already open on the same store).
+
+Usage
+  session-cli [--store /absolute/path] list [--password-stdin | --password-file PATH]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "synced": true,
+    "conversations": [
+      {
+        "id": "05...",
+        "self": false,
+        "name": "Ada",
+        "nickname": "",
+        "priority": 0,
+        "unread": 1,
+        "request": false,
+        "awaiting": false,
+        "blocked": false,
+        "muteUntil": 0,
+        "expMode": "off",
+        "expSeconds": 0,
+        "lastActivity": 1730000000000,
+        "preview": "Hello!"
+      }
+    ]
+  }
+
+Exit Codes
+  0  Success
+  1  Missing store, locked store, or helper error
+  2  Invalid arguments
+"#;
+
+pub const READ_HELP: &str = r#"session-cli read
+
+Read messages from a conversation as JSON and mark the conversation as read.
+Syncs from the Session network automatically before reading (instant when the
+TUI is already open). Returns at most 50 messages by default (configurable up
+to 200 with --limit). Exits 1 if the conversation does not exist.
+
+Usage
+  session-cli [--store /absolute/path] read --chat TARGET [OPTIONS]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
+  --limit N              Maximum messages to return (1..=200, default 50)
+  --since ID             Only return messages with libraryId > ID
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "synced": true,
+    "chat": "05...",
+    "hasMore": false,
+    "messages": [
+      {
+        "hash": "...",
+        "libraryId": 42,
+        "from": "05...",
+        "name": "Ada",
+        "text": "Hello!",
+        "sentAt": 1730000000000,
+        "mine": false,
+        "files": []
+      }
+    ]
+  }
+
+Exit Codes
+  0  Success
+  1  Missing store, locked store, or helper error
+  2  Invalid arguments or invalid Session Account ID
+"#;
+
+pub const SEND_HELP: &str = r#"session-cli send
+
+Send a text message to a Session Account ID, Session Username (ONS), or
+"Note to Self" (local-only, sends strictly to your own account), and wait
+for recipient-swarm storage confirmation. ONS names are resolved over
+onion routing.
+
+Usage
+  session-cli [--store /absolute/path] send --chat TARGET --text TEXT
+  printf 'hello\n' | session-cli [--store /absolute/path] send --chat TARGET --text -
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
+  --text TEXT|-          Message text, or '-' to read from stdin (strips one trailing newline)
+  --password-stdin       Read the store password from stdin (cannot combine with --text -)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "chat": "05...",
+    "state": "sent",
+    "unknown": false,
+    "libraryId": 43,
+    "hash": "...",
+    "sentAt": 1730000000000
+  }
+
+Exit Codes
+  0  Message confirmed stored on recipient swarm
+  1  Missing/locked store, send failed, or unknown delivery outcome
+  2  Invalid arguments, invalid Account ID, or empty message text
+"#;
+
+pub const LISTEN_HELP: &str = r#"session-cli listen
+
+Stream incoming messages in real time as newline-delimited JSON (NDJSON),
+one JSON object per line on stdout. Attaches to a running TUI via control.sock
+when available, or connects headlessly when the TUI is closed.
+
+Usage
+  session-cli [--store /absolute/path] listen [OPTIONS]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --chat TARGET          Only emit messages from this Account ID, Session Username (ONS), or "Note to Self"
+  --once                 Exit 0 immediately after emitting one incoming message
+  --timeout SECS         Stop after SECS seconds if no message arrives (exit 0)
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (NDJSON, one object per line)
+  {"ok":true,"chat":"05...","libraryId":44,"hash":"...","from":"05...","name":"Ada","text":"Ping","sentAt":1730000000000,"request":false,"files":[]}
+
+Exit Codes
+  0  Stopped cleanly (--once satisfied, --timeout reached, or interrupted)
+  1  Missing/locked store or helper connection failure
+  2  Invalid arguments
+"#;
+
+pub const WHOAMI_HELP: &str = r#"session-cli whoami
+
+Print the active account's Session Account ID, display name, custody mode,
+and store path as JSON.
+
+Usage
+  session-cli [--store /absolute/path] whoami [--password-stdin | --password-file PATH]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "sessionId": "05...",
+    "displayName": "Ada",
+    "mode": "keyring",
+    "store": "/absolute/path"
+  }
+
+Exit Codes
+  0  Success
+  1  Missing store, locked store, or no linked account
+  2  Invalid arguments
+"#;
+
+pub const CREATE_HELP: &str = r#"session-cli create
+
+Create a brand-new Session account in a fresh store directory without
+touching or overwriting any existing store.
+
+By default, the 13-word recovery phrase is hidden from stdout so it does not
+end up in shell logs or scrollback (you can always view it later in the TUI
+under Profile -> r). To export it on creation, pass --phrase-file PATH (mode
+0600) or --phrase-fd N (N >= 3).
+
+WARNING: Passing --show-phrase prints the recovery phrase in stdout JSON,
+where terminal scrollback or log collectors may capture it.
+
+Usage
+  session-cli [--store /absolute/path] create --name NAME [OPTIONS]
+
+Options
+  --store PATH           Absolute path for the new store directory (default: ~/.local/share/session-cli/store; must not exist as a store)
+  --name NAME            Display name for the new account (required)
+  --mode MODE            Custody mode: keyring (default) or passphrase
+  --password-stdin       Read the new store password from stdin (for --mode passphrase)
+  --password-file PATH   Read the new store password from the first line of PATH (for --mode passphrase)
+  --phrase-file PATH     Write recovery phrase to a new mode-0600 file and omit it from stdout
+  --phrase-fd N          Write recovery phrase to open file descriptor N (N >= 3) and omit it from stdout
+  --show-phrase          Include recoveryPhrase in stdout JSON (use with care)
+
+Output (JSON)
+  {
+    "ok": true,
+    "sessionId": "05...",
+    "displayName": "Ada",
+    "recoveryPhraseHidden": true,
+    "mode": "keyring",
+    "store": "/absolute/path"
+  }
+
+Exit Codes
+  0  Account created
+  1  Store already exists, keyring unavailable, or creation failed
+  2  Invalid arguments or empty display name
+"#;
+
+pub const LINK_HELP: &str = r#"session-cli link
+
+Link an existing Session account into a fresh store directory without
+touching or overwriting any existing store. Reads the 13-word recovery
+phrase from stdin (line 1). When --mode passphrase --password-stdin is used,
+reads the new store password from line 2 of stdin.
+
+Usage
+  printf '%s\n' "word1 ... word13" | session-cli [--store /absolute/path] link [--name NAME] [--mode keyring|passphrase] [--password-stdin | --password-file PATH]
+
+Options
+  --store PATH           Absolute path for the new store directory (default: ~/.local/share/session-cli/store; must not exist as a store)
+  --name NAME            Optional display name to store locally
+  --mode MODE            Custody mode: keyring (default) or passphrase
+  --password-stdin       Read the new store password from line 2 of stdin (for --mode passphrase)
+  --password-file PATH   Read the new store password from the first line of PATH (for --mode passphrase)
+
+Output (JSON)
+  {
+    "ok": true,
+    "sessionId": "05...",
+    "displayName": "",
+    "mode": "keyring",
+    "store": "/absolute/path"
+  }
+
+Exit Codes
+  0  Account linked
+  1  Store already exists, invalid recovery phrase, or link failed
+  2  Invalid arguments or empty stdin
+"#;

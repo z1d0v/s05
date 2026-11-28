@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Ensure toolchain components
+        run: rustup show active-toolchain
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Hermetic unit, integration, performance, and doc tests
+        run: |
+          cargo test -p sc-core -p sc-ui -p sc-store -p sc-cli
+          cargo test -p sc-client --lib
+          cargo test -p session-cli --bin session-cli --test cli_binary
+          cargo test --workspace --doc
+      - name: Workspace lint inheritance check
+        run: |
+          for toml in crates/*/Cargo.toml; do
+            awk '/^\[lints\]/{found=1} found && /workspace *= *true/{ok=1; exit} END{exit !ok}' "$toml"
+          done
+      - name: Patch checksums and LIBSESSION_COMMIT check
+        run: scripts/check-native-sync.sh
+      - name: Public hygiene and forbidden pattern scan
+        run: scripts/public-scan.sh
+      - name: Preflight version check
+        run: scripts/preflight.sh
+      - name: Cargo deny
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Rust 1.89.0
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal
+          rustup override set 1.89.0
+      - name: Check MSRV (1.89.0)
+        run: cargo check --workspace --all-targets
+
+  native-helper:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ python3 m4 file make rsync pkg-config
+      - name: Build pinned session-client and run native C++ tests
+        run: scripts/build-native.sh

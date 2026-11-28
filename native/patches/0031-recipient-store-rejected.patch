@@ -1,0 +1,213 @@
+diff --git a/include/session/client.hpp b/include/session/client.hpp
+index e412c85..51265d6 100644
+--- a/include/session/client.hpp
++++ b/include/session/client.hpp
+@@ -1017,6 +1017,7 @@ class Client {
+             const std::string& query,
+             const Bind&... bind);
+     void _load_attachments(sqlite::Connection& c, std::vector<Message>& msgs);
++    void _load_recipient_store(sqlite::Connection& c, std::vector<Message>& msgs);
+     void _load_reply_targets(
+             sqlite::Connection& c, const ConversationId& convo, std::vector<Message>& msgs);
+ 
+diff --git a/include/session/client/message.hpp b/include/session/client/message.hpp
+index 6689aa4..4d9a94d 100644
+--- a/include/session/client/message.hpp
++++ b/include/session/client/message.hpp
+@@ -174,6 +174,11 @@ struct Message {
+     /// and `send_state` already describes the only send there was.
+     std::optional<SendState> sync_send_state;
+ 
++    /// Outcome of the recipient-swarm store: true when a 2xx response included a hash, false when
++    /// the recipient swarm rejected the store or the message never reached a swarm, nullopt when
++    /// the outcome is unknown.
++    std::optional<bool> recipient_stored;
++
+     /// Swarm-assigned hash of the copy of this message held in *our own* swarm: for an incoming
+     /// message the one we retrieved, and for an outgoing one the copy we deposit for our other
+     /// devices (which for a note to self is the only copy there is).  The copy sent to someone
+diff --git a/include/session/core.hpp b/include/session/core.hpp
+index 8493fb6..3ea930e 100644
+--- a/include/session/core.hpp
++++ b/include/session/core.hpp
+@@ -580,7 +580,7 @@ class Core {
+             config::Namespace ns,
+             std::vector<std::byte> payload,
+             std::chrono::milliseconds ttl,
+-            std::function<void(bool success, std::optional<std::string_view> swarm_hash)>
++            std::function<void(MessageSendStatus status, std::optional<std::string_view> swarm_hash)>
+                     on_complete);
+ 
+     // Constructs a sqlite::Database from the subset of opts that satisfy sqlite::DatabaseOption.
+diff --git a/include/session/core/callbacks.hpp b/include/session/core/callbacks.hpp
+index 06468d1..c643f51 100644
+--- a/include/session/core/callbacks.hpp
++++ b/include/session/core/callbacks.hpp
+@@ -65,6 +65,7 @@ enum class MessageSendStatus {
+     network_error,   ///< The swarm lookup or store request failed (terminal).
+     no_network,      ///< No network object is attached.
+     encrypt_failed,  ///< Encryption failed (should not normally happen).
++    rejected,        ///< The swarm node rejected the store request (terminal).
+ };
+ 
+ /// Struct holding application callbacks to fire when libsession Core events happen to allow the
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+index 420237c..1ef3917 100644
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -183,6 +183,7 @@ static SendState state_for(core::MessageSendStatus status) {
+         case core::MessageSendStatus::sending:
+         case core::MessageSendStatus::retrying: return SendState::sending;
+         case core::MessageSendStatus::success: return SendState::sent;
++        case core::MessageSendStatus::rejected:
+         case core::MessageSendStatus::network_error:
+         case core::MessageSendStatus::no_network:
+         case core::MessageSendStatus::encrypt_failed: return SendState::failed;
+@@ -199,6 +200,7 @@ static std::optional<std::string_view> opt_view(const std::optional<std::string>
+ static bool is_terminal(core::MessageSendStatus status) {
+     switch (status) {
+         case core::MessageSendStatus::success:
++        case core::MessageSendStatus::rejected:
+         case core::MessageSendStatus::network_error:
+         case core::MessageSendStatus::no_network:
+         case core::MessageSendStatus::encrypt_failed: return true;
+@@ -474,6 +476,10 @@ void Client::_init() {
+     // Core's send queue is in-memory, so anything still mid-flight when the last run ended is not
+     // resumed and its outcome is unknowable.  Say so rather than guessing either way.
+     auto c = core.database().conn();
++    c.prepared_exec(
++            R"(CREATE TABLE IF NOT EXISTS message_recipient_store (
++                message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
++                stored INTEGER NOT NULL))");
+     c.prepared_exec(
+             R"(
+         UPDATE messages SET send_state = ? WHERE send_state IN (?, ?)
+@@ -3877,6 +3883,29 @@ static bool gallery_viewable(const std::vector<Attachment>& attachments) {
+ // on every render, so the per-message alternative pays its cost there.  The placeholder list makes
+ // this a distinct query string per page size, and so one prepared-statement cache entry per limit
+ // an application actually asks for -- few, since a page size is normally fixed.
++void Client::_load_recipient_store(sqlite::Connection& c, std::vector<Message>& msgs) {
++    if (msgs.empty())
++        return;
++
++    std::unordered_map<int64_t, Message*> by_id;
++    for (auto& m : msgs)
++        by_id.emplace(m.id, &m);
++
++    auto st = c.prepared_st(
++            "SELECT message, stored FROM message_recipient_store WHERE message IN ({})"_format(
++                    sqlite::placeholders(msgs.size())));
++
++    int n = 1;
++    for (const auto& m : msgs)
++        st->bind(n++, m.id);
++
++    for (auto&& [message, stored] : sqlite::IterableStatementWrapper<int64_t, int>{std::move(st)}) {
++        auto found = by_id.find(message);
++        if (found != by_id.end())
++            found->second->recipient_stored = (stored != 0);
++    }
++}
++
+ void Client::_load_attachments(sqlite::Connection& c, std::vector<Message>& msgs) {
+     if (msgs.empty())
+         return;
+@@ -4022,6 +4051,7 @@ std::vector<Message> Client::_build_messages(
+     // Done here rather than by each caller so that every path that produces Messages produces whole
+     // ones: a Message with its attachments silently missing is worse than no accessor at all.
+     _load_attachments(c, out);
++    _load_recipient_store(c, out);
+ 
+     // Only now can the question be answered, since it is about the attachments.  A stored decision
+     // that the current rule no longer supports is dropped rather than honoured -- and dropped in
+@@ -4936,6 +4966,9 @@ bool Client::_retry_send(int64_t client_id, Conversation::upload_progress on_upl
+                                    "url IS NULL",
+                                    client_id) > 0;
+ 
++        c.prepared_exec(
++                "DELETE FROM message_recipient_store WHERE message = ? AND stored = 0", client_id);
++
+         // Only worth saying while there is uploading left to do; otherwise the message goes
+         // straight back to a send, and _finish_attachment_send sets that state itself.
+         if (has_uploads_left)
+@@ -6279,6 +6312,9 @@ void Client::_fail_attachment_send(int64_t client_id, bool permanent) {
+                 state,
+                 state,
+                 client_id);
++        c.prepared_exec(
++                "INSERT OR IGNORE INTO message_recipient_store (message, stored) VALUES (?, 0)",
++                client_id);
+     }
+ 
+     _emit_message(false, client_id);
+@@ -6999,6 +7035,14 @@ void Client::_apply_send_status(
+                                *swarm_hash,
+                                client_id) > 0;
+ 
++        if (!sync && (status == core::MessageSendStatus::rejected ||
++                      status == core::MessageSendStatus::no_network ||
++                      status == core::MessageSendStatus::encrypt_failed))
++            changed |= c.prepared_exec(
++                               "INSERT OR IGNORE INTO message_recipient_store (message, stored) "
++                               "VALUES (?, 0)",
++                               client_id) > 0;
++
+         if (changed) {
+             auto convo_row = c.prepared_maybe_get<int64_t>(
+                     "SELECT conversation FROM messages WHERE id = ?", client_id);
+diff --git a/src/core.cpp b/src/core.cpp
+index 995de34..82deadd 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -1586,7 +1586,8 @@ void Core::_send_to_swarm(
+         config::Namespace ns,
+         std::vector<std::byte> payload,
+         std::chrono::milliseconds ttl,
+-        std::function<void(bool success, std::optional<std::string_view> swarm_hash)> on_complete) {
++        std::function<void(MessageSendStatus status, std::optional<std::string_view> swarm_hash)>
++                on_complete) {
+     // Non-owning: the Network is ours alone, and callbacks below must not keep it alive -- doing so
+     // could make the loop thread the last owner and run ~Network there.
+     auto* net = _network.get();
+@@ -1680,7 +1681,22 @@ void Core::_send_to_swarm(
+                 // A 2xx with no hash did not confirm the store. Sent requires the hash.
+                 if (res.ok() && !hash)
+                     log::warning(cat, "Store answer had no hash; not marking the message sent");
+-                on_complete(res.ok() && hash.has_value(), hash ? std::optional<std::string_view>{*hash} : std::nullopt);
++                const bool stored = res.ok() && hash && !hash->empty();
++                // Only an explicit 4xx client rejection from the storage server proves
++                // the store was refused; 408 (timeout), 421 (redirect exhausted),
++                // 429 (rate-limited), 5xx, and onion-hop errors remain ambiguous.
++                const bool rejected = !res.timeout
++                        && res.status_code >= 400
++                        && res.status_code < 500
++                        && res.status_code != 408
++                        && res.status_code != 421
++                        && res.status_code != 429;
++                const auto outcome = stored
++                        ? MessageSendStatus::success
++                        : (rejected ? MessageSendStatus::rejected : MessageSendStatus::network_error);
++                on_complete(
++                        outcome,
++                        stored ? std::optional<std::string_view>{*hash} : std::nullopt);
+             });
+ }
+ 
+@@ -1767,14 +1783,11 @@ void Core::_do_send_dm(
+                 config::Namespace::Default,
+                 std::move(payload),
+                 ttl,
+-                [this, message_id](bool success, std::optional<std::string_view> swarm_hash) {
++                [this, message_id](
++                        MessageSendStatus status, std::optional<std::string_view> swarm_hash) {
+                     if (callbacks.message_send_status) {
+                         try {
+-                            callbacks.message_send_status(
+-                                    message_id,
+-                                    success ? MessageSendStatus::success
+-                                            : MessageSendStatus::network_error,
+-                                    swarm_hash);
++                            callbacks.message_send_status(message_id, status, swarm_hash);
+                         } catch (const std::exception& e) {
+                             log::error(cat, "message_send_status callback threw: {}", e.what());
+                         }

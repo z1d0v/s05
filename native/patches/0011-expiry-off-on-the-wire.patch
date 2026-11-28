@@ -1,0 +1,96 @@
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -77,15 +77,18 @@
+ /// stores it from that profile even when the message is still a request. Contacts config is a
+ /// separate copy for our own devices and is not how the other person learns the name.
+ static void attach_conversation_expiry(SessionProtos::Content& content, int mode, int64_t seconds) {
+-    if (seconds <= 0)
+-        return;
+-    if (mode == static_cast<int>(config::expiration_mode::after_send))
++    // A positive timer rides on the message. Zero is Off: the field has to be
++    // present, or the other side keeps applying the timer it learned earlier.
++    if (mode == static_cast<int>(config::expiration_mode::after_send) && seconds > 0)
+         content.set_expirationtype(SessionProtos::Content::DELETE_AFTER_SEND);
+-    else if (mode == static_cast<int>(config::expiration_mode::after_read))
++    else if (mode == static_cast<int>(config::expiration_mode::after_read) && seconds > 0)
+         content.set_expirationtype(SessionProtos::Content::DELETE_AFTER_READ);
+-    else
+-        return;
+-    content.set_expirationtimer(static_cast<uint32_t>(seconds));
++    content.set_expirationtimer(static_cast<uint32_t>(
++            seconds > 0
++                            && (mode == static_cast<int>(config::expiration_mode::after_send)
++                                || mode == static_cast<int>(config::expiration_mode::after_read))
++                    ? seconds
++                    : 0));
+ }
+ 
+ static std::pair<int, int64_t> conversation_expiry(
+@@ -6269,8 +6272,35 @@
+ 
+     // A message of nothing but files is an ordinary message here: what makes something not history
+     // is having no content of either kind, which is what the callbacks above are.
+-    if (data.body().empty() && data.attachments_size() == 0)
++    // An empty body that carries an expiration timer is the setting itself, including Off.
++    // It updates the conversation and is not stored as a line.
++    if (data.body().empty() && data.attachments_size() == 0) {
++        if (content.has_expirationtimer()) {
++            bool mine = is_me(msg.sender_session_id);
++            b33 who = msg.sender_session_id;
++            if (mine && data.has_synctarget()) {
++                if (auto parsed = parse_session_id(data.synctarget()))
++                    who = *parsed;
++            }
++            try {
++                auto cid = ConversationId::dm(who);
++                if (content.expirationtimer() == 0) {
++                    _set_expiry(cid, config::expiration_mode::none, std::chrono::seconds{0});
++                } else if (content.has_expirationtype()) {
++                    auto mode = config::expiration_mode::none;
++                    auto type = content.expirationtype();
++                    if (type == SessionProtos::Content::DELETE_AFTER_SEND)
++                        mode = config::expiration_mode::after_send;
++                    else if (type == SessionProtos::Content::DELETE_AFTER_READ)
++                        mode = config::expiration_mode::after_read;
++                    if (mode != config::expiration_mode::none)
++                        _set_expiry(cid, mode, std::chrono::seconds{content.expirationtimer()});
++                }
++            } catch (const std::exception&) {
++            }
++        }
+         return;
++    }
+ 
+     // A one-to-one message is stored on both participants' swarms, so our own sent messages come
+     // back to us from our own swarm.  For those the sender is us, which says nothing about which
+@@ -6474,16 +6504,20 @@
+         tx.commit();
+     }
+ 
+-    if (inserted && content.has_expirationtype() && content.expirationtimer() > 0) {
+-        auto mode = config::expiration_mode::none;
+-        auto type = content.expirationtype();
+-        if (type == SessionProtos::Content::DELETE_AFTER_SEND)
+-            mode = config::expiration_mode::after_send;
+-        else if (type == SessionProtos::Content::DELETE_AFTER_READ)
+-            mode = config::expiration_mode::after_read;
+-        if (mode != config::expiration_mode::none) {
+-            remember_wire_expiry(client_id, static_cast<int>(type), content.expirationtimer());
+-            _set_expiry(convo_id, mode, std::chrono::seconds{content.expirationtimer()});
++    if (inserted && content.has_expirationtimer()) {
++        if (content.expirationtimer() == 0) {
++            _set_expiry(convo_id, config::expiration_mode::none, std::chrono::seconds{0});
++        } else if (content.has_expirationtype()) {
++            auto mode = config::expiration_mode::none;
++            auto type = content.expirationtype();
++            if (type == SessionProtos::Content::DELETE_AFTER_SEND)
++                mode = config::expiration_mode::after_send;
++            else if (type == SessionProtos::Content::DELETE_AFTER_READ)
++                mode = config::expiration_mode::after_read;
++            if (mode != config::expiration_mode::none) {
++                remember_wire_expiry(client_id, static_cast<int>(type), content.expirationtimer());
++                _set_expiry(convo_id, mode, std::chrono::seconds{content.expirationtimer()});
++            }
+         }
+     }
+ 

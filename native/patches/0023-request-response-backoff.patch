@@ -1,0 +1,110 @@
+diff --git a/include/session/client.hpp b/include/session/client.hpp
+--- a/include/session/client.hpp
++++ b/include/session/client.hpp
+@@ -806,6 +806,7 @@
+         std::array<std::byte, 33> who{};
+         std::vector<std::byte> content;
+         sys_ms sent_at{};
++        int attempts = 0;
+         bool waiting = false;
+     };
+     std::optional<RequestResponseSend> _arm_request_response;
+
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -6332,6 +6332,9 @@
+         return;
+ 
+     auto convo_id = ConversationId::dm(msg.sender_session_id);
++    // An approving response from an account we never contacted does not open a conversation.
++    if (!find_conversation(c, convo_id))
++        return;
+     auto ts = content.has_sigtimestamp()
+                     ? from_epoch_ms(static_cast<int64_t>(content.sigtimestamp()))
+                     : msg.timestamp;
+@@ -6734,20 +6737,33 @@
+         _emit_lists_replaced();
+ }
+ 
+-void Client::_persist_request_response(const RequestResponseSend& send) {
+-    auto c = core.database().conn();
++// A table created before attempts existed gains the column. Adding it twice is an error.
++template <typename Conn>
++static void ensure_request_response_table(Conn& c) {
+     c.prepared_exec(
+             R"(CREATE TABLE IF NOT EXISTS request_response_pending (
+                 session_id TEXT PRIMARY KEY,
+                 content TEXT NOT NULL,
+-                sent_at INTEGER NOT NULL))");
++                sent_at INTEGER NOT NULL,
++                attempts INTEGER NOT NULL DEFAULT 0))");
++    try {
++        c.prepared_exec(
++                "ALTER TABLE request_response_pending ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
++    } catch (...) {
++    }
++}
++
++void Client::_persist_request_response(const RequestResponseSend& send) {
++    auto c = core.database().conn();
++    ensure_request_response_table(c);
+     c.prepared_exec(
+-            R"(INSERT INTO request_response_pending (session_id, content, sent_at)
+-               VALUES (?1, ?2, ?3)
+-               ON CONFLICT(session_id) DO UPDATE SET content = ?2, sent_at = ?3)",
++            R"(INSERT INTO request_response_pending (session_id, content, sent_at, attempts)
++               VALUES (?1, ?2, ?3, ?4)
++               ON CONFLICT(session_id) DO UPDATE SET content = ?2, sent_at = ?3, attempts = ?4)",
+             oxenc::to_hex(send.who),
+             oxenc::to_hex(send.content),
+-            epoch_ms(send.sent_at));
++            epoch_ms(send.sent_at),
++            send.attempts);
+ }
+ 
+ void Client::_drop_request_response(const RequestResponseSend& send) {
+@@ -6795,14 +6811,10 @@
+ void Client::retry_request_responses() {
+     call_get([this] {
+         auto c = core.database().conn();
+-        c.prepared_exec(
+-                R"(CREATE TABLE IF NOT EXISTS request_response_pending (
+-                    session_id TEXT PRIMARY KEY,
+-                    content TEXT NOT NULL,
+-                    sent_at INTEGER NOT NULL))");
+-        for (auto [who_hex, content_hex, sent_at] :
+-             c.prepared_results<std::string, std::string, int64_t>(
+-                     "SELECT session_id, content, sent_at FROM request_response_pending")) {
++        ensure_request_response_table(c);
++        for (auto [who_hex, content_hex, sent_at, attempts] :
++             c.prepared_results<std::string, std::string, int64_t, int>(
++                     "SELECT session_id, content, sent_at, attempts FROM request_response_pending")) {
+             auto who_raw = oxenc::from_hex(who_hex);
+             auto body_raw = oxenc::from_hex(content_hex);
+             if (who_raw.size() != 33 || body_raw.empty())
+@@ -6812,6 +6824,7 @@
+             send.content.resize(body_raw.size());
+             std::memcpy(send.content.data(), body_raw.data(), body_raw.size());
+             send.sent_at = from_epoch_ms(sent_at);
++            send.attempts = attempts;
+             _dispatch_request_response(std::move(send));
+         }
+     });
+@@ -6839,9 +6852,15 @@
+     if (it == _request_responses.end() || it->second.waiting)
+         return true;
+     it->second.waiting = true;
++    it->second.attempts += 1;
++    _persist_request_response(it->second);
+     _notify_request_response(send, true);
+     // Only this control message is retried. A chat send is not in _request_responses.
+-    call_later(std::chrono::seconds{5}, [this, core_id] {
++    // Retries wait 5s, then double, and stop growing at 5 minutes.
++    const int shift = std::min(it->second.attempts - 1, 6);
++    const auto delay = std::min(
++            std::chrono::seconds{300}, std::chrono::seconds{5 * (1 << shift)});
++    call_later(delay, [this, core_id] {
+         auto pending = _request_responses.find(core_id);
+         if (pending == _request_responses.end())
+             return;

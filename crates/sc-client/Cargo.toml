@@ -1,0 +1,23 @@
+[package]
+name = "sc-client"
+description = "Length-prefixed JSON framing and live supervision client for the session-client native helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+command-fds.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+sc-store = { path = "../sc-store", version = "0.9.0" }

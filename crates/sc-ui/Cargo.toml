@@ -1,0 +1,21 @@
+[package]
+name = "sc-ui"
+description = "Pure ratatui terminal rendering, themes, QR encoding, and inline graphics for session-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crc32fast.workspace = true
+ratatui.workspace = true
+sc-core = { version = "0.9.0", path = "../sc-core" }
+unicode-width.workspace = true
+
+[dev-dependencies]
+zeroize.workspace = true

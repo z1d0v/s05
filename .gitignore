@@ -1,0 +1,14 @@
+/target
+/native/.cache
+/native/.build
+/native/.local
+/scripts/.tools
+/scripts/.cache
+/verify-out
+/packaging/aur/pkg/
+/packaging/aur/src/
+*.pkg.tar.zst
+*.sqlite
+*.swp
+*~
+.DS_Store

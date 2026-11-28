@@ -1,0 +1,110 @@
+diff --git a/include/session/client.hpp b/include/session/client.hpp
+--- a/include/session/client.hpp
++++ b/include/session/client.hpp
+@@ -1509,6 +1509,8 @@
+     core::callbacks _core_callbacks();
+     void _init();
+ 
++    void _on_message_request_response(
++            core::ReceivedMessage&& msg, const SessionProtos::Content& content);
+     void _on_message_received(core::ReceivedMessage&& msg);
+     void _on_send_status(
+             int64_t core_id,
+
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -6309,6 +6309,79 @@
+     return urls;
+ }
+ 
++void Client::_on_message_request_response(
++        core::ReceivedMessage&& msg, const SessionProtos::Content& content) {
++    const auto& response = content.messagerequestresponse();
++    // Desktop drops a response that does not approve.
++    if (!response.isapproved())
++        return;
++    // Our own copy of the response we sent. Accepting already recorded our approval.
++    if (is_me(msg.sender_session_id))
++        return;
++    if (msg.sender_session_id[0] != std::byte{0x05})
++        return;
++
++    auto c = core.database().conn();
++    if (c.prepared_get<int64_t>(
++                R"(
++        SELECT count(*) FROM contacts ct JOIN accounts a ON a.id = ct.account
++        WHERE a.session_id = ? AND ct.blocked
++    )",
++                msg.sender_session_id) > 0)
++        return;
++
++    auto convo_id = ConversationId::dm(msg.sender_session_id);
++    auto ts = content.has_sigtimestamp()
++                    ? from_epoch_ms(static_cast<int64_t>(content.sigtimestamp()))
++                    : msg.timestamp;
++
++    std::optional<std::string_view> name;
++    if (response.has_profile() && response.profile().has_displayname() &&
++        !response.profile().displayname().empty())
++        name = response.profile().displayname();
++
++    // The picture and its key travel together, the same rule as a data message.
++    std::optional<std::string_view> pic_url;
++    std::optional<std::span<const std::byte>> pic_key;
++    if (response.has_profile() && response.profile().has_profilepicture() &&
++        !response.profile().profilepicture().empty() && response.has_profilekey() &&
++        response.profilekey().size() == 32) {
++        pic_url = response.profile().profilepicture();
++        pic_key = std::as_bytes(std::span{response.profilekey()});
++    }
++
++    int64_t profile_stamp = 0;
++    if (response.has_profile() && response.profile().has_lastupdateseconds())
++        profile_stamp = static_cast<int64_t>(response.profile().lastupdateseconds());
++
++    bool created = false, contact_changed = false, renamed = false;
++    {
++        auto tx = c.begin_immediate();
++        auto convo = ensure_conversation(c, convo_id, ts);
++        created = convo.created;
++        auto with = account_id(c, msg.sender_session_id);
++        // Receiving an acceptance is not us approving them.
++        contact_changed = ensure_contact(c, with, false);
++        contact_changed = c.prepared_exec(
++                                  "UPDATE contacts SET approved_me = 1"
++                                  " WHERE account = ? AND NOT approved_me",
++                                  with) > 0
++                || contact_changed;
++        if (response.has_profile() &&
++            profile_stamp >= c.prepared_get<int64_t>(
++                                     "SELECT profile_updated FROM accounts WHERE id = ?", with))
++            renamed = _update_profile(
++                    c, with, name, pic_url, pic_key, profile_stamp, ProfileSource::message);
++        tx.commit();
++    }
++
++    if (contact_changed || renamed)
++        _sync_contact(convo_id);
++    if (created)
++        _emit_conversation_added(convo_id);
++    _touch(convo_id);
++}
++
+ void Client::_on_message_received(core::ReceivedMessage&& msg) {
+     SessionProtos::Content content;
+     if (!content.ParseFromArray(msg.content.data(), static_cast<int>(msg.content.size()))) {
+@@ -6337,6 +6410,13 @@
+         return;
+     }
+ 
++    // A message request response is not a data message. Desktop records that they approved us
++    // and keeps their profile; it does not become a line of history and it is not a delete.
++    if (content.has_messagerequestresponse()) {
++        _on_message_request_response(std::move(msg), content);
++        return;
++    }
++
+     // Receipts, typing indicators and call signalling are not conversation history; ignore them
+     // rather than materialising an empty conversation for a stranger who is merely typing.
+     if (!content.has_datamessage())

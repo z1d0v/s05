@@ -1,0 +1,51 @@
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+index 8bb20707..b9a88c22 100644
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -71,6 +71,20 @@ static SessionProtos::DataMessage* fill_outgoing_content(
+     return data;
+ }
+ 
++/// The name the sender calls themselves. Desktop puts this on the DataMessage, and the receiver
++/// stores it from that profile even when the message is still a request. Contacts config is a
++/// separate copy for our own devices and is not how the other person learns the name.
++static void attach_sender_profile(SessionProtos::DataMessage& data, const config::UserProfile& profile) {
++    auto name = profile.get_name();
++    if (!name || name->empty())
++        return;
++    auto* shown = data.mutable_profile();
++    shown->set_displayname(std::string{*name});
++    auto seconds = epoch_seconds(profile.get_profile_updated());
++    if (seconds > 0)
++        shown->set_lastupdateseconds(static_cast<uint64_t>(seconds));
++}
++
+ /// Reads a message's identifier out of arriving content.  Absent from anything sent by a client
+ /// that predates the field, which then has no identity beyond its timestamp.
+ static std::optional<MsgId> msgid_of(const SessionProtos::Content& content) {
+@@ -4289,6 +4303,7 @@ int64_t Client::_send_message(const ConversationId& id, const OutgoingMessage& m
+ 
+     SessionProtos::Content content;
+     auto* data = fill_outgoing_content(content, now, msgid, body);
++    attach_sender_profile(*data, core.configs.user_profile());
+     if (reply)
+         set_quote(*data, *reply);
+ 
+@@ -4478,7 +4493,8 @@ int64_t Client::_send_message(
+     }
+ 
+     SessionProtos::Content content;
+-    fill_outgoing_content(content, now, msgid, body);
++    auto* data = fill_outgoing_content(content, now, msgid, body);
++    attach_sender_profile(*data, core.configs.user_profile());
+ 
+     auto serialised = content.SerializeAsString();
+     auto raw = std::span{reinterpret_cast<const std::byte*>(serialised.data()), serialised.size()};
+@@ -5955,6 +5971,7 @@ void Client::_finish_attachment_send(int64_t client_id) {
+         // make this a different message, and a new identifier here would leave the copy we already
+         // showed the user and the copy we send disagreeing about which message they are.
+         auto* data = fill_outgoing_content(content, from_epoch_ms(timestamp), msg_id, body);
++        attach_sender_profile(*data, core.configs.user_profile());
+ 
+         // Rebuilt from the row for the same reason as everything else here: what goes out has to be
+         // reconstructible by whatever finds the message, not only by the call that started it.

@@ -1,0 +1,344 @@
+//! Strongly typed incoming event parser for frames pushed from `session-client`.
+
+use serde_json::{Map, Value};
+
+use crate::protocol::{
+    SendOutcomeEvent, WireConversation, WireMessage, WireReaction, WireSearchHit,
+};
+
+/// Strongly typed event pushed from `session-client` to `session-cli`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelperEvent {
+    Ready {
+        proto: u32,
+        session_id: String,
+    },
+    Swarm {
+        reached: bool,
+    },
+    Profile {
+        id: Option<String>,
+        name: String,
+        ok: Option<bool>,
+        error: Option<String>,
+    },
+    Conversations {
+        id: String,
+        ok: bool,
+        conversations: Vec<WireConversation>,
+        error: Option<String>,
+    },
+    Messages {
+        id: String,
+        who: String,
+        ok: bool,
+        found: bool,
+        has_more: bool,
+        messages: Vec<WireMessage>,
+        error: Option<String>,
+    },
+    SearchResults {
+        id: String,
+        query: String,
+        ok: bool,
+        hits: Vec<WireSearchHit>,
+        error: Option<String>,
+    },
+    Incoming(WireMessage),
+    Send(SendOutcomeEvent),
+    Contact {
+        id: String,
+        ok: bool,
+        blocked: Option<bool>,
+        approved: Option<bool>,
+        response: Option<bool>,
+        hidden: Option<bool>,
+        forgotten: Option<bool>,
+        error: Option<String>,
+    },
+    Convo {
+        from: String,
+        priority: i32,
+        request: bool,
+        approved: bool,
+        hidden: bool,
+        acceptance_pending: Option<bool>,
+        before: Option<i64>,
+        mute_until: Option<i64>,
+        exp_mode: Option<String>,
+        exp_seconds: Option<i64>,
+    },
+    Blocked {
+        from: String,
+        blocked: bool,
+        windows: Option<Vec<(i64, Option<i64>)>>,
+    },
+    Nickname {
+        from: String,
+        name: String,
+    },
+    Read {
+        from: String,
+        unread: usize,
+    },
+    Deleted {
+        hash: String,
+        library_id: i64,
+        scope: String,
+    },
+    Removed {
+        from: String,
+    },
+    Reactions {
+        chat: String,
+        library_id: i64,
+        reactions: Vec<WireReaction>,
+    },
+    React {
+        id: String,
+        ok: bool,
+        error: Option<String>,
+    },
+    Progress {
+        id: String,
+        sent: u64,
+        total: u64,
+    },
+    File {
+        id: String,
+        ok: bool,
+        path: Option<String>,
+        error: Option<String>,
+    },
+    Image {
+        id: String,
+        ok: bool,
+        path: Option<String>,
+        none: bool,
+        error: Option<String>,
+    },
+    Ons {
+        id: String,
+        name: String,
+        ok: bool,
+        session_id: Option<String>,
+        error: Option<String>,
+    },
+    Debug {
+        line: String,
+    },
+    Fatal {
+        error: String,
+    },
+    Bye,
+    Closed {
+        reason: String,
+    },
+    Unknown {
+        event_name: String,
+    },
+}
+
+fn str_field(map: &Map<String, Value>, key: &str) -> String {
+    map.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn opt_str_field(map: &Map<String, Value>, key: &str) -> Option<String> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn bool_field(map: &Map<String, Value>, key: &str) -> bool {
+    map.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+impl HelperEvent {
+    /// Parse a decoded JSON object frame into a typed `HelperEvent`.
+    pub fn from_json_map(map: Map<String, Value>) -> Self {
+        let name = str_field(&map, "e");
+        match name.as_str() {
+            "ready" => Self::Ready {
+                proto: map
+                    .get("proto")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .min(u32::MAX as u64) as u32,
+                session_id: str_field(&map, "sessionId"),
+            },
+            "swarm" => Self::Swarm {
+                reached: bool_field(&map, "reached"),
+            },
+            "profile" => Self::Profile {
+                id: opt_str_field(&map, "id"),
+                name: str_field(&map, "name"),
+                ok: map.get("ok").and_then(Value::as_bool),
+                error: opt_str_field(&map, "error"),
+            },
+            "conversations" => {
+                let conversations = map
+                    .get("conversations")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<Vec<WireConversation>>(v).ok())
+                    .unwrap_or_default();
+                Self::Conversations {
+                    id: str_field(&map, "id"),
+                    ok: bool_field(&map, "ok"),
+                    conversations,
+                    error: opt_str_field(&map, "error"),
+                }
+            }
+            "messages" => {
+                let messages = map
+                    .get("messages")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<Vec<WireMessage>>(v).ok())
+                    .unwrap_or_default();
+                Self::Messages {
+                    id: str_field(&map, "id"),
+                    who: str_field(&map, "who"),
+                    ok: bool_field(&map, "ok"),
+                    found: map.get("found").and_then(Value::as_bool).unwrap_or(true),
+                    has_more: bool_field(&map, "hasMore"),
+                    messages,
+                    error: opt_str_field(&map, "error"),
+                }
+            }
+            "search_results" => {
+                let hits = map
+                    .get("hits")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<Vec<WireSearchHit>>(v).ok())
+                    .unwrap_or_default();
+                Self::SearchResults {
+                    id: str_field(&map, "id"),
+                    query: str_field(&map, "query"),
+                    ok: bool_field(&map, "ok"),
+                    hits,
+                    error: opt_str_field(&map, "error"),
+                }
+            }
+            "incoming" => match serde_json::from_value::<WireMessage>(Value::Object(map)) {
+                Ok(msg) => Self::Incoming(msg),
+                Err(_) => Self::Unknown {
+                    event_name: "incoming".to_string(),
+                },
+            },
+            "send" => match serde_json::from_value::<SendOutcomeEvent>(Value::Object(map)) {
+                Ok(ev) => Self::Send(ev),
+                Err(_) => Self::Unknown {
+                    event_name: "send".to_string(),
+                },
+            },
+            "contact" => Self::Contact {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                blocked: map.get("blocked").and_then(Value::as_bool),
+                approved: map.get("approved").and_then(Value::as_bool),
+                response: map.get("response").and_then(Value::as_bool),
+                hidden: map.get("hidden").and_then(Value::as_bool),
+                forgotten: map.get("forgotten").and_then(Value::as_bool),
+                error: opt_str_field(&map, "error"),
+            },
+            "convo" => Self::Convo {
+                from: str_field(&map, "from"),
+                priority: map.get("priority").and_then(Value::as_i64).unwrap_or(0) as i32,
+                request: bool_field(&map, "request"),
+                approved: bool_field(&map, "approved"),
+                hidden: bool_field(&map, "hidden"),
+                acceptance_pending: map.get("acceptancePending").and_then(Value::as_bool),
+                before: map.get("before").and_then(Value::as_i64),
+                mute_until: map.get("muteUntil").and_then(Value::as_i64),
+                exp_mode: opt_str_field(&map, "expMode"),
+                exp_seconds: map.get("expSeconds").and_then(Value::as_i64),
+            },
+            "blocked" => {
+                let windows = map.get("windows").and_then(Value::as_array).map(|arr| {
+                    arr.iter()
+                        .filter_map(|row| {
+                            let pair = row.as_array()?;
+                            let start = pair.first()?.as_i64()?;
+                            let end = pair.get(1).and_then(Value::as_i64);
+                            Some((start, end))
+                        })
+                        .collect()
+                });
+                Self::Blocked {
+                    from: str_field(&map, "from"),
+                    blocked: bool_field(&map, "blocked"),
+                    windows,
+                }
+            }
+            "nickname" => Self::Nickname {
+                from: str_field(&map, "from"),
+                name: str_field(&map, "name"),
+            },
+            "read" => Self::Read {
+                from: str_field(&map, "from"),
+                unread: map.get("unread").and_then(Value::as_u64).unwrap_or(0) as usize,
+            },
+            "deleted" => Self::Deleted {
+                hash: str_field(&map, "hash"),
+                library_id: map.get("libraryId").and_then(Value::as_i64).unwrap_or(0),
+                scope: str_field(&map, "scope"),
+            },
+            "removed" => Self::Removed {
+                from: str_field(&map, "from"),
+            },
+            "reactions" => {
+                let reactions = map
+                    .get("reactions")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value::<Vec<WireReaction>>(v).ok())
+                    .unwrap_or_default();
+                Self::Reactions {
+                    chat: str_field(&map, "chat"),
+                    library_id: map.get("libraryId").and_then(Value::as_i64).unwrap_or(0),
+                    reactions,
+                }
+            }
+            "react" => Self::React {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                error: opt_str_field(&map, "error"),
+            },
+            "progress" => Self::Progress {
+                id: str_field(&map, "id"),
+                sent: map.get("sent").and_then(Value::as_u64).unwrap_or(0),
+                total: map.get("total").and_then(Value::as_u64).unwrap_or(0),
+            },
+            "file" => Self::File {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                path: opt_str_field(&map, "path"),
+                error: opt_str_field(&map, "error"),
+            },
+            "image" => Self::Image {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                path: opt_str_field(&map, "path"),
+                none: bool_field(&map, "none"),
+                error: opt_str_field(&map, "error"),
+            },
+            "ons" => Self::Ons {
+                id: str_field(&map, "id"),
+                name: str_field(&map, "name"),
+                ok: bool_field(&map, "ok"),
+                session_id: opt_str_field(&map, "sessionId"),
+                error: opt_str_field(&map, "error"),
+            },
+            "debug" => Self::Debug {
+                line: str_field(&map, "line"),
+            },
+            "fatal" => Self::Fatal {
+                error: str_field(&map, "error"),
+            },
+            "bye" => Self::Bye,
+            _ => Self::Unknown { event_name: name },
+        }
+    }
+}

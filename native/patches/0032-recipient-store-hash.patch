@@ -1,0 +1,73 @@
+diff --git a/include/session/client.hpp b/include/session/client.hpp
+index 51265d6..8bb2b43 100644
+--- a/include/session/client.hpp
++++ b/include/session/client.hpp
+@@ -1645,7 +1645,8 @@ class Client {
+             int64_t client_id,
+             core::MessageSendStatus status,
+             bool sync,
+-            std::optional<std::string_view> swarm_hash);
++            std::optional<std::string_view> swarm_hash,
++            bool recipient_stored_hash = false);
+ 
+     // Runs `invoke` against the application's handlers, swallowing and logging anything it throws:
+     // a broken listener is not something a data model can do anything about.
+diff --git a/src/client/client.cpp b/src/client/client.cpp
+index 1ef3917..6cf75c3 100644
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -4531,7 +4531,12 @@ void Client::_dispatch_sends(
+     // send_dm() reports its first status synchronously, i.e. before we knew the id to map it to.
+     if (auto stashed = _early_status.extract(core_id)) {
+         auto& [status, hash] = stashed.mapped();
+-        _apply_send_status(client_id, status, false, to_self ? opt_view(hash) : std::nullopt);
++        _apply_send_status(
++                client_id,
++                status,
++                false,
++                to_self ? opt_view(hash) : std::nullopt,
++                hash && !hash->empty());
+     }
+ 
+     if (!to_self) {
+@@ -7004,14 +7009,20 @@ void Client::_on_send_status(
+     auto [client_id, own_swarm] = it->second;
+     if (is_terminal(status))
+         _send_ids.erase(it);
+-    _apply_send_status(client_id, status, false, own_swarm ? swarm_hash : std::nullopt);
++    _apply_send_status(
++            client_id,
++            status,
++            false,
++            own_swarm ? swarm_hash : std::nullopt,
++            swarm_hash && !swarm_hash->empty());
+ }
+ 
+ void Client::_apply_send_status(
+         int64_t client_id,
+         core::MessageSendStatus status,
+         bool sync,
+-        std::optional<std::string_view> swarm_hash) {
++        std::optional<std::string_view> swarm_hash,
++        bool recipient_stored_hash) {
+     auto state = state_for(status);
+     std::optional<ConversationId> convo;
+     {
+@@ -7035,9 +7046,14 @@ void Client::_apply_send_status(
+                                *swarm_hash,
+                                client_id) > 0;
+ 
+-        if (!sync && (status == core::MessageSendStatus::rejected ||
+-                      status == core::MessageSendStatus::no_network ||
+-                      status == core::MessageSendStatus::encrypt_failed))
++        if (!sync && recipient_stored_hash)
++            changed |= c.prepared_exec(
++                               "INSERT OR REPLACE INTO message_recipient_store (message, stored) "
++                               "VALUES (?, 1)",
++                               client_id) > 0;
++        else if (!sync && (status == core::MessageSendStatus::rejected ||
++                           status == core::MessageSendStatus::no_network ||
++                           status == core::MessageSendStatus::encrypt_failed))
+             changed |= c.prepared_exec(
+                                "INSERT OR IGNORE INTO message_recipient_store (message, stored) "
+                                "VALUES (?, 0)",
