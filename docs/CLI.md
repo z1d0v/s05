@@ -87,7 +87,9 @@ Pass `--unread` to return only conversations with `unread > 0`.
 ### `read`
 
 Read messages from a conversation, sync from the network automatically when
-standalone, and mark the conversation as read. `--chat` accepts a 66-character
+standalone, and mark the conversation as read (also sending peer read receipts
+for unread incoming messages when Read Receipts are enabled, excluding Note to
+Self, message requests, and blocked contacts). `--chat` accepts a 66-character
 `05...` Session Account ID, a Session Username (ONS, resolved over onion
 routing), or `"Note to Self"` (local-only, always targets your own account).
 Returns up to 50 messages by default (`--limit 1..=200`). Exits `1` if the

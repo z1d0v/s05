@@ -241,10 +241,17 @@ async fn execute_standalone(
         }
     }
 
+    let read_receipts = store
+        .db
+        .get_ui_state("read_receipts")
+        .ok()
+        .flatten()
+        .is_none_or(|v| v != "false");
     let response = run_helper_request(
         &mut client,
         &mut events,
         account.session_id.as_deref().unwrap_or(""),
+        read_receipts,
         req,
     )
     .await;
@@ -257,6 +264,7 @@ async fn run_helper_request(
     client: &mut LiveClient,
     events: &mut tokio::sync::mpsc::Receiver<HelperEvent>,
     self_session_id: &str,
+    read_receipts: bool,
     req: ControlRequest,
 ) -> ControlResponse {
     match req {
@@ -349,6 +357,17 @@ async fn run_helper_request(
                         }
                         if ok {
                             mark_read_standalone(client, events, &who).await;
+                            if read_receipts && synced && !who.eq_ignore_ascii_case(self_session_id)
+                            {
+                                let receipt_ts =
+                                    crate::cli_extras::unread_receipt_timestamps(&messages, unread);
+                                if !receipt_ts.is_empty() {
+                                    crate::profile_effects::send_read_receipt_standalone(
+                                        client, events, &who, receipt_ts,
+                                    )
+                                    .await;
+                                }
+                            }
                         }
                         let filtered = crate::cli_extras::filter_read_messages(
                             &messages,

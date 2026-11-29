@@ -6,7 +6,7 @@
 
 - **Profile picture management & preview:** upload or remove your avatar from Profile (`a`), preview it as a 1:1 square above your matching-width Account ID QR code on Kitty-compatible terminals, and sync it to contacts on outgoing messages.
 - **Linked devices view:** view your Protocol v2 linked devices from Profile (`d`) and automatically report `session-cli` device metadata on startup.
-- **Typing indicators and read receipts:** live typing status above the composer and `read` delivery indicators, with independent toggles in Profile (`i`, `v`).
+- **Typing indicators and read receipts:** live typing status above the composer and `read` delivery indicators, with independent toggles in Profile (`i`, `v`); CLI `read` also sends peer read receipts for unread incoming messages when enabled.
 - **Message forwarding:** forward text messages or downloaded attachments to any active conversation from Message Actions (`f`).
 - **Delete account from network:** permanently erase your account data from your Session swarm and wipe the local store from Profile (`X`), separate from local device unlinking (`u`).
 - **Expanded headless CLI:** `send --file` for attachments with optional captions, `list --unread` and `read --unread` for unread-only filtering, `devices` to list linked devices, and `profile` to view or update your display name and photo.

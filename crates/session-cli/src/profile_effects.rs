@@ -216,6 +216,7 @@ pub async fn execute_profile_effect(
             if !timestamps.is_empty() {
                 let _ = runner
                     .send_helper(&HelperCommand::SendReadReceipt {
+                        id: None,
                         who: chat_id,
                         timestamps,
                     })
@@ -395,4 +396,78 @@ pub async fn finish_account_network_delete(
         .await;
     state.notice = Some("Account deleted from Session network and this device".to_string());
     true
+}
+
+/// Mark a chat read after a live control-socket `session-cli read`, and send a peer
+/// read receipt when Read Receipts are enabled and the conversation is eligible.
+pub async fn finish_cli_read(
+    runner: &mut EffectRunner,
+    state: &mut AppState,
+    read_chat: String,
+    receipt_ts: Vec<i64>,
+) {
+    let can_send_receipt = state.workspace().is_some_and(|ws| {
+        ws.read_receipts
+            && !ws.account.session_id.eq_ignore_ascii_case(&read_chat)
+            && !ws
+                .conversations
+                .iter()
+                .any(|c| c.id == read_chat && (c.blocked || c.is_request || c.is_note_to_self))
+    });
+    if let Some(ws) = state.workspace_mut() {
+        ws.apply_unread(&read_chat, 0);
+    }
+    let id = runner.next_cmd_id("read");
+    let _ = runner
+        .send_helper(&HelperCommand::MarkRead {
+            id,
+            who: read_chat.clone(),
+        })
+        .await;
+    if can_send_receipt && !receipt_ts.is_empty() {
+        let _ = runner
+            .send_helper(&HelperCommand::SendReadReceipt {
+                id: None,
+                who: read_chat,
+                timestamps: receipt_ts,
+            })
+            .await;
+    }
+}
+
+/// Dispatch a peer read receipt in standalone CLI mode; only waits briefly for
+/// best-effort onion flush when the helper confirms the receipt was actually queued.
+pub async fn send_read_receipt_standalone(
+    client: &mut sc_client::live::LiveClient,
+    events: &mut tokio::sync::mpsc::Receiver<HelperEvent>,
+    who: &str,
+    timestamps: Vec<i64>,
+) {
+    if timestamps.is_empty() {
+        return;
+    }
+    let cmd_id = "cli-read-receipt".to_string();
+    let cmd = HelperCommand::SendReadReceipt {
+        id: Some(cmd_id.clone()),
+        who: who.to_string(),
+        timestamps,
+    };
+    if client.send_command(&cmd).await.is_err() {
+        return;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut sent = false;
+    while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, events.recv()).await {
+        match ev {
+            HelperEvent::ReadReceiptAck { id, sent: ok } if id == cmd_id => {
+                sent = ok;
+                break;
+            }
+            HelperEvent::Closed { .. } => break,
+            _ => {}
+        }
+    }
+    if sent {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
 }

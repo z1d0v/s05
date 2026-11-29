@@ -218,11 +218,11 @@ pub async fn dispatch_live_control(
 }
 
 /// Resolve any pending live control request matching `ev`.
-/// Returns `Some(chat_id)` when a live `read` succeeded and should mark the chat read.
+/// Returns `Some((chat_id, unread_receipt_timestamps))` when a live `read` succeeded.
 pub fn resolve_pending_control(
     pending: &mut HashMap<String, PendingControl>,
     ev: &HelperEvent,
-) -> Option<String> {
+) -> Option<(String, Vec<i64>)> {
     match ev {
         HelperEvent::Conversations {
             id,
@@ -293,7 +293,9 @@ pub fn resolve_pending_control(
                     error: error.clone(),
                 });
                 if *ok {
-                    return Some(who.clone());
+                    let receipt_ts =
+                        crate::cli_extras::unread_receipt_timestamps(messages, *unread);
+                    return Some((who.clone(), receipt_ts));
                 }
             }
         }

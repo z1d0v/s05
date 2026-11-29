@@ -66,6 +66,10 @@ pub enum HelperEvent {
         from: String,
         timestamps: Vec<i64>,
     },
+    ReadReceiptAck {
+        id: String,
+        sent: bool,
+    },
     Conversations {
         id: String,
         ok: bool,
@@ -267,6 +271,10 @@ impl HelperEvent {
                     timestamps,
                 }
             }
+            "read_receipt_ack" => Self::ReadReceiptAck {
+                id: str_field(&map, "id"),
+                sent: bool_field(&map, "sent"),
+            },
             "conversations" => {
                 let conversations = map
                     .get("conversations")

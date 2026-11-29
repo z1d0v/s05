@@ -433,6 +433,25 @@ fn emit_resp(resp: ControlResponse) -> i32 {
     resp.exit_code
 }
 
+/// Extract timestamps of the latest `unread_count` incoming non-request messages for peer read receipts.
+pub fn unread_receipt_timestamps(
+    messages: &[sc_client::protocol::WireMessage],
+    unread_count: usize,
+) -> Vec<i64> {
+    if unread_count == 0 {
+        return Vec::new();
+    }
+    let mut ts: Vec<i64> = messages
+        .iter()
+        .rev()
+        .filter(|m| !m.mine && !m.request && m.sent_at > 0)
+        .take(unread_count.min(64))
+        .map(|m| m.sent_at)
+        .collect();
+    ts.reverse();
+    ts
+}
+
 /// Filter fetched messages for `session-cli read` (`--unread` and `--since`).
 pub fn filter_read_messages(
     messages: &[sc_client::protocol::WireMessage],
@@ -466,7 +485,7 @@ pub fn filter_read_messages(
 mod tests {
     use sc_client::protocol::WireMessage;
 
-    use super::filter_read_messages;
+    use super::{filter_read_messages, unread_receipt_timestamps};
 
     fn wire_msg(id: i64, mine: bool) -> WireMessage {
         WireMessage {
@@ -512,5 +531,21 @@ mod tests {
         let with_since = filter_read_messages(&msgs, Some(3), true, 2);
         let since_ids: Vec<i64> = with_since.iter().map(|m| m.library_id).collect();
         assert_eq!(since_ids, vec![5]);
+    }
+
+    #[test]
+    fn unread_receipt_timestamps_skips_zero_mine_and_requests_in_order() {
+        let mut req = wire_msg(6, false);
+        req.request = true;
+        let msgs = vec![
+            wire_msg(1, false),
+            wire_msg(2, true),
+            wire_msg(3, false),
+            wire_msg(4, true),
+            wire_msg(5, false),
+            req,
+        ];
+        assert!(unread_receipt_timestamps(&msgs, 0).is_empty());
+        assert_eq!(unread_receipt_timestamps(&msgs, 2), vec![3000, 5000]);
     }
 }

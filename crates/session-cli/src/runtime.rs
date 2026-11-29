@@ -205,12 +205,8 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                    maybe_helper = recv_helper_event(&mut helper_rx) => {
                        match maybe_helper {
                            Some(ev) => {
-                               if let Some(read_chat) = resolve_pending_control(&mut pending_control, &ev) {
-                                   if let Some(ws) = state.workspace_mut() {
-                                       ws.apply_unread(&read_chat, 0);
-                                   }
-                                   let id = runner.next_cmd_id("read");
-                                   let _ = runner.send_helper(&HelperCommand::MarkRead { id, who: read_chat }).await;
+                               if let Some((read_chat, receipt_ts)) = resolve_pending_control(&mut pending_control, &ev) {
+                                   crate::profile_effects::finish_cli_read(&mut runner, &mut state, read_chat, receipt_ts).await;
                                }
                                if let HelperEvent::Incoming(ref msg) = ev {
                                    if !msg.history {
@@ -355,7 +351,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                            .send_helper(&HelperCommand::MarkRead { id, who: chat_id.clone() })
                                            .await;
                                        if let Some(ts) = state.workspace().map(|w| w.collect_read_receipt_timestamps(&chat_id)).filter(|t| !t.is_empty()) {
-                                           let _ = runner.send_helper(&HelperCommand::SendReadReceipt { who: chat_id, timestamps: ts }).await;
+                                           let _ = runner.send_helper(&HelperCommand::SendReadReceipt { id: None, who: chat_id, timestamps: ts }).await;
                                        }
                                    }
                                    HelperSignal::ProtocolMismatch(_) => {

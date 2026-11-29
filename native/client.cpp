@@ -3228,7 +3228,9 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 continue;
             }
             if (command.value("c", "") == "read_receipt") {
+                const std::string id = command.value("id", "");
                 const std::string who = command.value("who", "");
+                bool sent = false;
                 try {
                     auto parsed = session::client::ConversationId::parse(who);
                     if (parsed.type() == session::client::ConversationId::Type::dm
@@ -3254,15 +3256,19 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                                 }
                             }
                         }
-                        if (count > 0) {
+                        if (count > 0 && client.core.network() != nullptr) {
                             content.set_sigtimestamp(static_cast<uint64_t>(session::epoch_ms(now)));
                             const std::string wire = content.SerializeAsString();
                             const std::span<const std::byte> bytes{
                                     reinterpret_cast<const std::byte*>(wire.data()), wire.size()};
                             client.core.send_dm(parsed.session_id(), bytes, now);
+                            sent = true;
                         }
                     }
                 } catch (...) {
+                }
+                if (!id.empty()) {
+                    emit_frame({{"e", "read_receipt_ack"}, {"id", id}, {"sent", sent}});
                 }
                 continue;
             }

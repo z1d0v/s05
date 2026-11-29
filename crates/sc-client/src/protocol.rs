@@ -136,6 +136,7 @@ pub enum HelperCommand {
         typing: bool,
     },
     SendReadReceipt {
+        id: Option<String>,
         who: String,
         timestamps: Vec<i64>,
     },
@@ -326,9 +327,16 @@ impl HelperCommand {
             Self::SendTyping { who, typing } => {
                 json!({ "c": "typing", "who": who, "typing": typing })
             }
-            Self::SendReadReceipt { who, timestamps } => {
-                json!({ "c": "read_receipt", "who": who, "timestamps": timestamps })
-            }
+            Self::SendReadReceipt {
+                id,
+                who,
+                timestamps,
+            } => match id {
+                Some(id) => {
+                    json!({ "c": "read_receipt", "id": id, "who": who, "timestamps": timestamps })
+                }
+                None => json!({ "c": "read_receipt", "who": who, "timestamps": timestamps }),
+            },
             Self::DeleteAccountNetwork { id } => {
                 json!({ "c": "delete_account_network", "id": id })
             }
