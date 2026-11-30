@@ -57,8 +57,8 @@ pub fn clear_inline_graphic(painted: &mut Option<PaintedGraphic>) {
 }
 
 /// Ensure the `Session` theme always has a dark translucent terminal backdrop
-/// via OSC 11 (so it stays legible even on light terminal themes while keeping
-/// native Ghostty/Kitty/WezTerm window opacity), and reset via OSC 111 otherwise.
+/// via OSC 11 and a Session-green (`#00f782`) cursor via OSC 12, resetting both
+/// via OSC 111 / OSC 112 for other themes.
 pub fn sync_terminal_theme_bg(theme: Theme, osc11_dark: &mut bool) {
     let want_dark = matches!(theme, Theme::Session);
     if want_dark == *osc11_dark {
@@ -66,19 +66,20 @@ pub fn sync_terminal_theme_bg(theme: Theme, osc11_dark: &mut bool) {
     }
     let mut out = io::stdout();
     let seq = if want_dark {
-        "\x1b]11;#0e100f\x1b\\"
+        "\x1b]11;#0e100f\x1b\\\x1b]12;#00f782\x1b\\"
     } else {
-        "\x1b]111\x1b\\"
+        "\x1b]111\x1b\\\x1b]112\x1b\\"
     };
     let _ = out.write_all(seq.as_bytes());
     let _ = out.flush();
     *osc11_dark = want_dark;
 }
 
-/// Restore the host terminal's default background color (OSC 111) on exit or panic.
+/// Restore the host terminal's default background (OSC 111) and cursor color
+/// (OSC 112) on exit or panic.
 pub fn restore_terminal_theme_bg() {
     let mut out = io::stdout();
-    let _ = out.write_all(b"\x1b]111\x1b\\");
+    let _ = out.write_all(b"\x1b]111\x1b\\\x1b]112\x1b\\");
     let _ = out.flush();
 }
 

@@ -252,6 +252,41 @@ fn composer_shift_enter_and_multiline_paste_insert_newlines_and_send() {
         &send_fx[0],
         Effect::SendMessage { text, .. } if text == ">line on!\nline two."
     ));
+
+    // Ctrl-a selects entire draft so typing/Backspace replaces or clears it, and Esc deselects first.
+    for ch in "hello\nworld".chars() {
+        update(&mut st, InputEvent::Key(GateKey::Char(ch)));
+    }
+    update(&mut st, InputEvent::Key(GateKey::Ctrl('a')));
+    assert!(st
+        .workspace()
+        .and_then(|w| w.active_conversation())
+        .is_some_and(|c| c.draft_cursor.select_all));
+    // First Esc clears selection while staying in composer.
+    update(&mut st, InputEvent::Key(GateKey::Esc));
+    assert!(st.workspace().is_some_and(|w| w.composing));
+    assert!(!st
+        .workspace()
+        .and_then(|w| w.active_conversation())
+        .is_some_and(|c| c.draft_cursor.select_all));
+    // Ctrl-a then typing replaces the whole draft.
+    update(&mut st, InputEvent::Key(GateKey::Ctrl('a')));
+    update(&mut st, InputEvent::Key(GateKey::Char('X')));
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some("X")
+    );
+    // Ctrl-a then Backspace clears the whole draft.
+    update(&mut st, InputEvent::Key(GateKey::Ctrl('a')));
+    update(&mut st, InputEvent::Key(GateKey::Backspace));
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some("")
+    );
 }
 
 #[test]

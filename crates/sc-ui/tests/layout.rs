@@ -504,8 +504,19 @@ fn composer_tail_scrolls_past_4_lines_and_top_anchor_fills_viewport_and_narrow_n
     // Top anchor fills viewport from message-row-00 onward (not 1 line + blank space).
     assert!(plain.contains("message-row-00"));
     assert!(plain.contains("message-row-05"));
-    // Multi-line composer tail-scrolls so the active end is visible.
+    // Multi-line composer tail-scrolls while composing so the active end is visible.
     assert!(plain.contains("TAILMARKER"));
+
+    // Leaving the composer (`Esc`, composing = false) shows the multi-line draft from line 1.
+    if let Some(ws) = st.workspace_mut() {
+        ws.composing = false;
+        if let Some(chat) = ws.active_conversation_mut() {
+            chat.draft = "FIRSTLINE\nl2\nl3\nl4\nl5\nLASTLINE".to_string();
+        }
+    }
+    let inactive_plain = draw_lines(&st, 80, 24).join("\n");
+    assert!(inactive_plain.contains("FIRSTLINE"));
+    assert!(!inactive_plain.contains("LASTLINE"));
 
     // Narrow non-tiny terminal (30x20) still renders header notice (without trailing '.') instead of dropping it.
     let mut narrow = chat_state(NetworkStatus::Online, false, false, Theme::Session);

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Multi-line chat composer (`Shift+Enter`):** press `Shift+Enter` (or `Alt+Enter`) while typing to insert a new line, with Kitty keyboard protocol disambiguation, multi-line paste, arrow/Home/End/Delete cursor navigation, and live cursor tracking across wrapped lines.
+- **Multi-line chat composer (`Shift+Enter`):** press `Shift+Enter` (or `Alt+Enter`) while typing to insert a new line, with Kitty keyboard protocol disambiguation, multi-line paste, arrow/`Home`/`End`/`Delete`/`Ctrl-a` editing, Session-green cursor styling (OSC 12), and top-aligned inactive multi-line previews.
 
 ### Fixed
 

@@ -100,7 +100,7 @@ pub fn wire_to_conversation(w: WireConversation) -> Conversation {
         loaded_history: false,
         messages: Vec::new(),
         draft: String::new(),
-        draft_cursor: None,
+        draft_cursor: sc_core::workspace::DraftCursor::default(),
         anchor: TranscriptAnchor::default(),
         peer_typing_until_ms: 0,
     }

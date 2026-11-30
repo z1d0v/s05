@@ -119,8 +119,12 @@ pub(crate) fn render_chat_pane(
     if composer_h > 0 {
         super::composer::render_composer(
             ws,
-            &wrapped_draft,
-            (cursor_row, cursor_col),
+            super::composer::ComposerView {
+                wrapped_draft: &wrapped_draft,
+                cursor_row,
+                cursor_col,
+                selected_all: chat.draft_cursor.select_all,
+            },
             p,
             total_width,
             parts[3],

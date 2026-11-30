@@ -82,6 +82,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
         let mut stdout = io::stdout();
         let _ = execute!(
             stdout,
+            crossterm::event::PopKeyboardEnhancementFlags,
             DisableFocusChange,
             DisableBracketedPaste,
             LeaveAlternateScreen

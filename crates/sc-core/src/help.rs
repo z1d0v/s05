@@ -21,6 +21,7 @@ pub const HELP_GROUPS: [&[HelpGroup]; 5] = [
                 ("i", "Start typing"),
                 ("Enter", "Send message (while typing)"),
                 ("Shift-Enter", "New line (while typing)"),
+                ("Ctrl-a", "Select all draft text (while typing)"),
                 ("Esc", "Stop typing, keep draft"),
                 ("r", "Reply to latest message"),
                 (

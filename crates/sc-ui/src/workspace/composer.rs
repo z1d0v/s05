@@ -11,26 +11,38 @@ use crate::layout::{fit_width, offline_composer_hint, ONLINE_HINT};
 use crate::render::{bg_style, border_style, green_style, muted_style};
 use crate::theme::Palette;
 
+pub(super) struct ComposerView<'a> {
+    pub wrapped_draft: &'a [String],
+    pub cursor_row: usize,
+    pub cursor_col: usize,
+    pub selected_all: bool,
+}
+
 pub(super) fn render_composer(
     ws: &WorkspaceState,
-    wrapped_draft: &[String],
-    cursor: (usize, usize),
+    view: ComposerView<'_>,
     p: Palette,
     total_width: u16,
     area: Rect,
     frame: &mut Frame<'_>,
 ) {
+    let ComposerView {
+        wrapped_draft,
+        cursor_row,
+        cursor_col,
+        selected_all,
+    } = view;
     let interior_h = area.height.saturating_sub(2).max(1) as usize;
     let interior_w = area.width.saturating_sub(6).max(1) as usize;
     let has_draft = wrapped_draft.len() > 1 || !wrapped_draft[0].is_empty();
-    let (cursor_row, cursor_col) = cursor;
     let max_start = wrapped_draft.len().saturating_sub(interior_h);
     let start = if ws.composing {
         cursor_row.min(max_start)
     } else {
-        max_start
+        0
     };
     let end = (start + interior_h).min(wrapped_draft.len());
+    let highlight_all = ws.composing && selected_all && has_draft;
 
     let prompt_style = if ws.composing {
         green_style(p).add_modifier(Modifier::BOLD)
@@ -42,6 +54,11 @@ pub(super) fn render_composer(
     } else {
         border_style(p)
     };
+    let text_style = if highlight_all {
+        bg_style(p).add_modifier(Modifier::REVERSED)
+    } else {
+        bg_style(p)
+    };
 
     let lines: Vec<Line<'static>> = if has_draft {
         wrapped_draft[start..end]
@@ -51,7 +68,7 @@ pub(super) fn render_composer(
                 let prefix = if start + idx == 0 { "> " } else { "  " };
                 Line::from(vec![
                     Span::styled(prefix, prompt_style),
-                    Span::styled(seg.clone(), bg_style(p)),
+                    Span::styled(seg.clone(), text_style),
                 ])
             })
             .collect()
@@ -76,7 +93,7 @@ pub(super) fn render_composer(
         .style(bg_style(p));
     frame.render_widget(Paragraph::new(lines).block(block).style(bg_style(p)), area);
 
-    if ws.composing && area.width >= 6 && area.height >= 3 {
+    if ws.composing && !highlight_all && area.width >= 6 && area.height >= 3 {
         let visible_row = cursor_row.saturating_sub(start).min(interior_h - 1);
         let cursor_y = area.y + 1 + visible_row as u16;
         let max_x = area.x + area.width.saturating_sub(2);

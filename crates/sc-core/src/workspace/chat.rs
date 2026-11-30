@@ -13,13 +13,24 @@ pub(super) fn handle_composer_key(
 ) -> Vec<Effect> {
     match key {
         GateKey::Esc => {
-            if ws.reply_to.is_some() {
+            if ws
+                .active_conversation_mut()
+                .is_some_and(Conversation::draft_clear_selection)
+            {
+                Vec::new()
+            } else if ws.reply_to.is_some() {
                 ws.reply_to = None;
                 Vec::new()
             } else {
                 ws.composing = false;
                 ws.maybe_emit_typing(false)
             }
+        }
+        GateKey::Ctrl('a') => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_select_all();
+            }
+            Vec::new()
         }
         GateKey::Backspace => {
             if let Some(chat) = ws.active_conversation_mut() {
