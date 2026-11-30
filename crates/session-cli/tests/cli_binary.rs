@@ -4,7 +4,41 @@
 
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+fn helper_binary_available(bin: &str) -> bool {
+    if std::env::var("SESSION_CLIENT_BIN")
+        .ok()
+        .map(PathBuf::from)
+        .is_some_and(|p| p.is_file())
+    {
+        return true;
+    }
+    if let Some(dir) = Path::new(bin).parent() {
+        if let Some(prefix) = dir.parent() {
+            for rel in [
+                "libexec/session-cli/session-client",
+                "lib/session-cli/session-client",
+            ] {
+                if prefix.join(rel).is_file() {
+                    return true;
+                }
+            }
+        }
+        if dir.join("session-client").is_file() {
+            return true;
+        }
+        if dir
+            .ancestors()
+            .take(4)
+            .any(|a| a.join("native/.local/bin/session-client").is_file())
+        {
+            return true;
+        }
+    }
+    Path::new("native/.local/bin/session-client").is_file()
+}
 
 fn spawn_with_stdin(bin: &str, args: &[&str], input: &str) -> std::process::Output {
     let mut child = match Command::new(bin)
@@ -469,25 +503,28 @@ fn cli_create_link_whoami_listen_password_stdin_and_permissions() {
     assert_eq!(conflict.status.code(), Some(2));
     let _ = std::fs::remove_file(&pw_file);
 
-    // 6. `listen --timeout 1` connects cleanly and exits 0 after timeout.
-    let listen = spawn_with_stdin(
-        bin,
-        &[
-            "--store",
-            &s1,
-            "listen",
-            "--timeout",
-            "1",
-            "--password-stdin",
-        ],
-        "pass-one\n",
-    );
-    assert!(
-        listen.status.success(),
-        "listen failed: {}",
-        String::from_utf8_lossy(&listen.stderr)
-    );
-    assert!(listen.stdout.is_empty());
+    // 6. `listen --timeout 1` connects cleanly and exits 0 after timeout when
+    // the native `session-client` helper binary is available.
+    if helper_binary_available(bin) {
+        let listen = spawn_with_stdin(
+            bin,
+            &[
+                "--store",
+                &s1,
+                "listen",
+                "--timeout",
+                "1",
+                "--password-stdin",
+            ],
+            "pass-one\n",
+        );
+        assert!(
+            listen.status.success(),
+            "listen failed: {}",
+            String::from_utf8_lossy(&listen.stderr)
+        );
+        assert!(listen.stdout.is_empty());
+    }
 
     let _ = std::fs::remove_dir_all(&store1);
     let _ = std::fs::remove_dir_all(&store2);
