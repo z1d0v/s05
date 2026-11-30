@@ -353,10 +353,12 @@ if [[ -d "$ROOT/.cache/deps" ]]; then
     cp -f "$archive" "$seed_dir/$base"
   done
 fi
+# Point libsession's GenVersion.cmake at the pinned libsession git repo so building from a
+# tagged session-cli checkout (e.g. v0.9.4) does not trip libsession's tag/version check.
 if [[ "$SKIP_ENVELOPE" == 1 ]]; then
-  ninja -C "$BUILD" -j2 session-client send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 session-client send-state-test quic-pause-test
 else
-  ninja -C "$BUILD" -j2 session-client envelope-check send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 session-client envelope-check send-state-test quic-pause-test
 fi
 cp -f "$BUILD/tests/session-client" "$PREFIX/bin/session-client"
 chmod 755 "$PREFIX/bin/session-client"

@@ -2,7 +2,7 @@
 
 The C++ helper in `native/` builds against the exact upstream `libsession` commit
 recorded in `native/LIBSESSION_COMMIT` (`82766279a7599ee7f818ff268a14edc451a17009`,
-`dev`) with 26 patches in `native/patches/` checksummed in
+`dev`) with 27 patches in `native/patches/` checksummed in
 `native/patches/SHA256SUMS`. Upgrading `libsession` is a deliberate update of
 `native/LIBSESSION_COMMIT`, after which the patches are rebased and re-tested.
 
@@ -10,7 +10,7 @@ recorded in `native/LIBSESSION_COMMIT` (`82766279a7599ee7f818ff268a14edc451a1700
 
 - Keep `native/LIBSESSION_COMMIT` and `native/patches/SHA256SUMS` aligned and
   verified via `scripts/check-native-sync.sh`.
-- Any new patch must be added as the next numbered file (`0035-...`), address
+- Any new patch must be added as the next numbered file (`0037-...`), address
   one concern only, include a rationale comment and test, avoid client-specific
   policy inside generic fixes, and follow libsession formatting (`./utils/format.sh`,
   `clang-format-19`).
@@ -43,12 +43,13 @@ only that group's patches with `git am --3way`.
 | `pr6` | `libsession` | `0009`, `0010`, `0011` | Disappearing messages wire support and unsend to linked devices. |
 | `pr7` | `libsession` | `0005`, `0018`, `0019`, `0022`, `0023` | Message requests: outgoing profile name, request-response retry/backoff, incoming handling, forget resets approval. |
 | `pr8` | `libsession` | `0027`, `0034`, `0035` | Forward compatibility (unsupported placeholders), Protocol v1 emoji reactions (`008_reactions.sql`, `Conversation::react`), and typing/read-receipt callbacks + outgoing profile picture. |
+| `pr9` | `libsession` | `0036` | Snode strike-cache recovery: outage-aware QUIC handshake striking, `CONN_SEND_FAIL` exclusion, strike forgiveness on success, refresh exhaustion reconciliation, and struck-node path fallback. |
 | `rfc` | `libsession` | `0015`, `0017`, `0025` | Contacts-config keys `w` (block windows) and `h` (forget cutoff); cross-client design discussion required first. |
 | Local | Local only | `0008`, `0016` | Immediate v1 send without waiting for key fetch; GnuTLS `--sysconfdir=/etc` build hygiene. |
 
 ## Per-Patch Inventory
 
-All 26 patches are currently **pending upstream submission** (grouped in `pr1`–`pr8` and `rfc` above) unless marked `local-only` or `backported`.
+All 27 patches are currently **pending upstream submission** (grouped in `pr1`–`pr9` and `rfc` above) unless marked `local-only` or `backported`.
 
 | Patch | Group | What it does | Why it is needed | Status |
 | --- | --- | --- | --- | --- |
@@ -78,3 +79,4 @@ All 26 patches are currently **pending upstream submission** (grouped in `pr1`�
 | `0033-quic-drain-incoming-before-timeout.patch` | `pr2` | Drain buffered UDP packets before evaluating QUIC idle timeouts. | Prevents false disconnects after `SIGSTOP`/laptop sleep (`quic-pause-test`). | Pending (`pr2`) |
 | `0034-reactions.patch` | `pr8` | Support Protocol v1 emoji reactions (`008_reactions.sql`, receive/sync/send via `Conversation::react`). | Full interoperability with Session Desktop reactions without placeholder fallback. | Pending (`pr8`) |
 | `0035-typing-and-receipts.patch` | `pr8` | Surface incoming typing indicators & read receipts via `Client` callbacks and include `profilePicture`/`profileKey` on outgoing DMs. | Enables live typing status, read receipts, and avatar sync with Session Desktop/mobile. | Pending (`pr8`) |
+| `0036-snode-strike-recovery.patch` | `pr9` | Add outage-aware QUIC handshake striking, skip strikes on `CONN_SEND_FAIL`, clear strikes on success (`record_node_success`), reconcile strike-starved refreshes in `_update_cache`, and add struck-node fallback for path builds. | Prevents a local UDP outage or captive portal from deadlocking onion path builds and ONS lookups for 48 hours and auto-heals poisoned strike caches. | Pending (`pr9`) |

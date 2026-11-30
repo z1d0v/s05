@@ -14,6 +14,7 @@
 #   pr6  Disappearing messages wire support & unsend sync (0009, 0010, 0011)
 #   pr7  Message requests & outgoing profile name (0005, 0018, 0019, 0022, 0023)
 #   pr8  Forward-compatible unsupported placeholder, reactions, typing & receipts (0027, 0034, 0035)
+#   pr9  Snode strike-cache outage resilience and fallback recovery (0036)
 #   rfc  Contacts-config block windows & forget cutoff (0015, 0017, 0025)
 set -euo pipefail
 
@@ -38,9 +39,10 @@ case "$GROUP" in
   pr6) PATCHES=(0009 0010 0011) ;;
   pr7) PATCHES=(0005 0018 0019 0022 0023) ;;
   pr8) PATCHES=(0027 0034 0035) ;;
+  pr9) PATCHES=(0036) ;;
   rfc) PATCHES=(0015 0017 0025) ;;
   *)
-    echo "export-upstream-pr: unknown group '$GROUP' (expected pr1..pr8 or rfc)" >&2
+    echo "export-upstream-pr: unknown group '$GROUP' (expected pr1..pr9 or rfc)" >&2
     exit 2
     ;;
 esac

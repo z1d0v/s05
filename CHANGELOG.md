@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.4] - 2026-11-30
+
+### Fixed
+
+- **Service-node strike-cache deadlock & local-outage resilience (`native/patches/0036-snode-strike-recovery.patch`):** fixed a `libsession` networking bug where sitting on a captive portal, offline, or UDP-blocked Wi-Fi could strike out nearly every mainnet service node for 48 hours and leave the client unable to build onion paths or resolve ONS usernames after moving to a working network:
+  - **Outage-aware QUIC striking:** `QuicTransport` now detects local UDP outages (3 consecutive distinct nodes timing out with zero active connections) and suppresses strike recording until connectivity returns, while still reporting genuine per-node timeouts when connectivity is proven. `OnionRequestRouter` also no longer strikes edge nodes on local `CONN_SEND_FAIL` errors.
+  - **Forgiveness on success:** `SnodePool::record_node_success()` immediately clears active strikes for a service node once a QUIC handshake or edge verification to it succeeds.
+  - **Exhaustion recovery on pool refresh:** `SnodePool::_update_cache()` automatically clears stale strikes when a freshly fetched service-node list still has fewer than `cache_min_size` unstruck nodes, healing pre-existing poisoned `snode_pool_strikes` caches without manual cleanup.
+  - **Deadlock-proof path fallback:** `SnodePool::get_unused_nodes_with_fallback()` and `OnionRequestRouter` fall back to the least-struck / oldest-struck service nodes (preserving exclusions and `/24` subnet diversity) if strict unstruck selection cannot fill a path after refresh.
+- **Native build on tagged checkouts (`scripts/build-native.sh`):** set `GIT_DIR` to the pinned `libsession` checkout when running `ninja` so building from a `vX.Y.Z` git tag does not fail `libsession`'s `GenVersion.cmake` tag-version check.
+
 ## [0.9.3] - 2026-11-30
 
 ### Security
@@ -44,6 +55,8 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.4]: https://github.com/z1d0v/session-cli/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/z1d0v/session-cli/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/z1d0v/session-cli/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/z1d0v/session-cli/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/z1d0v/session-cli/releases/tag/v0.9.0
