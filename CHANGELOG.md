@@ -4,12 +4,8 @@
 
 ### Fixed
 
-- **Service-node strike-cache deadlock & local-outage resilience (`native/patches/0036-snode-strike-recovery.patch`):** fixed a `libsession` networking bug where sitting on a captive portal, offline, or UDP-blocked Wi-Fi could strike out nearly every mainnet service node for 48 hours and leave the client unable to build onion paths or resolve ONS usernames after moving to a working network:
-  - **Outage-aware QUIC striking:** `QuicTransport` now detects local UDP outages (3 consecutive distinct nodes timing out with zero active connections) and suppresses strike recording until connectivity returns, while still reporting genuine per-node timeouts when connectivity is proven. `OnionRequestRouter` also no longer strikes edge nodes on local `CONN_SEND_FAIL` errors.
-  - **Forgiveness on success:** `SnodePool::record_node_success()` immediately clears active strikes for a service node once a QUIC handshake or edge verification to it succeeds.
-  - **Exhaustion recovery on pool refresh:** `SnodePool::_update_cache()` automatically clears stale strikes when a freshly fetched service-node list still has fewer than `cache_min_size` unstruck nodes, healing pre-existing poisoned `snode_pool_strikes` caches without manual cleanup.
-  - **Deadlock-proof path fallback:** `SnodePool::get_unused_nodes_with_fallback()` and `OnionRequestRouter` fall back to the least-struck / oldest-struck service nodes (preserving exclusions and `/24` subnet diversity) if strict unstruck selection cannot fill a path after refresh.
-- **Native build on tagged checkouts (`scripts/build-native.sh`):** set `GIT_DIR` to the pinned `libsession` checkout when running `ninja` so building from a `vX.Y.Z` git tag does not fail `libsession`'s `GenVersion.cmake` tag-version check.
+- **Service-node strike-cache deadlock & outage recovery:** stopped local UDP/captive-portal outages and offline send errors from poisoning the service-node strike cache for 48 hours, cleared strikes on successful connections or strike-starved pool refreshes, and added least-struck node fallback so onion paths and ONS lookups recover automatically when connectivity returns.
+- **Native builds on tagged checkouts:** pointed `libsession`'s version generator in `scripts/build-native.sh` at its own git directory so building from a `vX.Y.Z` release tag succeeds cleanly.
 
 ## [0.9.3] - 2026-11-30
 
