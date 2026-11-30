@@ -5,6 +5,7 @@
 
 mod chat;
 mod delivery;
+mod draft;
 mod search;
 mod sync;
 mod types;
@@ -79,7 +80,7 @@ pub(crate) fn handle_paste(ws: &mut WorkspaceState, text: &str) -> Vec<Effect> {
     if ws.composing {
         let cleaned = crate::forward::clean_paste_multiline(text);
         if let Some(chat) = ws.active_conversation_mut() {
-            chat.draft.push_str(&cleaned);
+            chat.draft_insert_str(&cleaned);
         }
     }
     Vec::new()
@@ -93,7 +94,7 @@ pub(crate) fn insert_char(ws: &mut WorkspaceState, ch: char) -> Vec<Effect> {
     }
     if ws.composing {
         if let Some(chat) = ws.active_conversation_mut() {
-            chat.draft.push(ch);
+            chat.draft_insert_char(ch);
         }
         return ws.maybe_emit_typing(true);
     }

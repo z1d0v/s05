@@ -23,13 +23,55 @@ pub(super) fn handle_composer_key(
         }
         GateKey::Backspace => {
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft.pop();
+                chat.draft_backspace();
+            }
+            Vec::new()
+        }
+        GateKey::Delete => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_delete();
+            }
+            Vec::new()
+        }
+        GateKey::Left => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_left();
+            }
+            Vec::new()
+        }
+        GateKey::Right => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_right();
+            }
+            Vec::new()
+        }
+        GateKey::Up => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_up();
+            }
+            Vec::new()
+        }
+        GateKey::Down => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_down();
+            }
+            Vec::new()
+        }
+        GateKey::Home => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_home();
+            }
+            Vec::new()
+        }
+        GateKey::End => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft_move_end();
             }
             Vec::new()
         }
         GateKey::ShiftEnter => {
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft.push('\n');
+                chat.draft_insert_char('\n');
             }
             ws.maybe_emit_typing(true)
         }
@@ -73,7 +115,7 @@ pub(super) fn handle_composer_key(
                 return Vec::new();
             };
             ws.last_typing_sent_ms = 0;
-            chat.draft.clear();
+            chat.draft_clear();
             let local_id = format!("local-{seq}");
             let attempt_id = local_id.clone();
             ws.next_local_seq = seq.saturating_add(1);

@@ -7,21 +7,16 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph};
+use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use sc_core::media::format_byte_size;
 use sc_core::theme::Theme;
-use sc_core::workspace::{
-    Conversation, NetworkStatus, SendStatus, TranscriptAnchor, WorkspaceState,
-};
+use sc_core::workspace::{Conversation, SendStatus, TranscriptAnchor, WorkspaceState};
 use unicode_width::UnicodeWidthStr;
 
-use crate::layout::{
-    fit_width, horizontal_inset, offline_composer_hint, wrap_draft, wrap_words, ONLINE_HINT,
-};
+use crate::layout::{fit_width, horizontal_inset, wrap_draft_with_cursor, wrap_words};
 use crate::render::{
-    bg_style, border_style, contact_style, error_style, green_style, message_style, muted_style,
-    warn_style,
+    bg_style, contact_style, error_style, green_style, message_style, muted_style, warn_style,
 };
 use crate::theme::Palette;
 use crate::time::format_relative_stamp;
@@ -62,8 +57,14 @@ pub(crate) fn render_chat_pane(
     let banner_h: u16 = if banner.is_some() { 1 } else { 0 };
 
     let draft_col_w = area.width.saturating_sub(6).max(1) as usize;
-    let clean_draft = sanitize_multiline(&chat.draft);
-    let wrapped_draft = wrap_draft(&clean_draft, draft_col_w);
+    let cursor_raw = chat.draft_cursor_byte();
+    let clean_prefix = sanitize_multiline(&chat.draft[..cursor_raw]);
+    let clean_draft = format!(
+        "{clean_prefix}{}",
+        sanitize_multiline(&chat.draft[cursor_raw..])
+    );
+    let (wrapped_draft, cursor_row, cursor_col) =
+        wrap_draft_with_cursor(&clean_draft, clean_prefix.len(), draft_col_w);
     let visible_draft_rows = (wrapped_draft.len() as u16).clamp(1, 4);
     let composer_h = if gated_request {
         0
@@ -116,7 +117,15 @@ pub(crate) fn render_chat_pane(
     }
 
     if composer_h > 0 {
-        render_composer(ws, &wrapped_draft, p, total_width, parts[3], frame);
+        super::composer::render_composer(
+            ws,
+            &wrapped_draft,
+            (cursor_row, cursor_col),
+            p,
+            total_width,
+            parts[3],
+            frame,
+        );
     }
 }
 
@@ -425,71 +434,4 @@ fn build_neon_divider(text: &str, width: usize, total_width: u16, p: Palette) ->
     ));
     spans.push(Span::styled("─".repeat(right), green_style(p)));
     Line::from(spans)
-}
-
-fn render_composer(
-    ws: &WorkspaceState,
-    wrapped_draft: &[String],
-    p: Palette,
-    total_width: u16,
-    area: Rect,
-    frame: &mut Frame<'_>,
-) {
-    let interior_h = area.height.saturating_sub(2).max(1) as usize;
-    let interior_w = area.width.saturating_sub(6).max(1) as usize;
-    let has_draft = wrapped_draft.len() > 1 || !wrapped_draft[0].is_empty();
-
-    let prompt_style = if ws.composing {
-        green_style(p).add_modifier(Modifier::BOLD)
-    } else {
-        muted_style(p)
-    };
-    let box_border_style = if ws.composing {
-        green_style(p)
-    } else {
-        border_style(p)
-    };
-
-    let lines: Vec<Line<'static>> = if has_draft {
-        let start = wrapped_draft.len().saturating_sub(interior_h);
-        wrapped_draft[start..]
-            .iter()
-            .enumerate()
-            .map(|(idx, seg)| {
-                let prefix = if start + idx == 0 { "> " } else { "  " };
-                Line::from(vec![
-                    Span::styled(prefix, prompt_style),
-                    Span::styled(seg.clone(), bg_style(p)),
-                ])
-            })
-            .collect()
-    } else if ws.composing {
-        vec![Line::from(Span::styled("> ", prompt_style))]
-    } else {
-        let hint = match ws.network {
-            NetworkStatus::Online => ONLINE_HINT,
-            NetworkStatus::Offline => offline_composer_hint(total_width, interior_w),
-        };
-        vec![Line::from(vec![
-            Span::styled("> ", prompt_style),
-            Span::styled(fit_width(hint, interior_w), muted_style(p)),
-        ])]
-    };
-
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(box_border_style)
-        .padding(Padding::horizontal(1))
-        .style(bg_style(p));
-    let visible_rows = lines.len();
-    frame.render_widget(Paragraph::new(lines).block(block).style(bg_style(p)), area);
-
-    if ws.composing && area.width >= 6 && area.height >= 3 {
-        let last_seg = wrapped_draft.last().map(String::as_str).unwrap_or("");
-        let cursor_y = area.y + 1 + visible_rows.saturating_sub(1) as u16;
-        let max_x = area.x + area.width.saturating_sub(2);
-        let cursor_x = (area.x + 4 + last_seg.width() as u16).min(max_x);
-        frame.set_cursor_position((cursor_x, cursor_y));
-    }
 }

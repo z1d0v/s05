@@ -85,18 +85,36 @@ pub fn fit_width(text: &str, max_width: usize) -> String {
 }
 
 /// Space-preserving width wrapper for composer drafts so trailing spaces and
-/// multi-line drafts render identically to the measured height and tail-scroll cleanly.
+/// multi-line drafts render identically to the measured height and scroll cleanly.
 pub fn wrap_draft(text: &str, max_width: usize) -> Vec<String> {
+    wrap_draft_with_cursor(text, text.len(), max_width).0
+}
+
+/// Wrap `text` for the multi-line composer and compute `(lines, cursor_row, cursor_col)`
+/// for `cursor_byte` (clamped to a char boundary within `text`).
+pub fn wrap_draft_with_cursor(
+    text: &str,
+    cursor_byte: usize,
+    max_width: usize,
+) -> (Vec<String>, usize, usize) {
     let w = max_width.max(1);
     if text.is_empty() {
-        return vec![String::new()];
+        return (vec![String::new()], 0, 0);
+    }
+    let mut target = cursor_byte.min(text.len());
+    while target > 0 && !text.is_char_boundary(target) {
+        target -= 1;
     }
     let mut lines = Vec::new();
     let mut current = String::new();
     let mut current_w = 0;
+    let mut cursor_pos: Option<(usize, usize)> = None;
 
-    for ch in text.chars() {
+    for (byte_idx, ch) in text.char_indices() {
         if ch == '\n' {
+            if byte_idx == target {
+                cursor_pos = Some((lines.len(), current_w));
+            }
             lines.push(current);
             current = String::new();
             current_w = 0;
@@ -108,11 +126,17 @@ pub fn wrap_draft(text: &str, max_width: usize) -> Vec<String> {
             current = String::new();
             current_w = 0;
         }
+        if byte_idx == target {
+            cursor_pos = Some((lines.len(), current_w));
+        }
         current.push(ch);
         current_w += cw;
     }
+    let end_row = lines.len();
+    let end_col = current_w;
     lines.push(current);
-    lines
+    let (cursor_row, cursor_col) = cursor_pos.unwrap_or((end_row, end_col));
+    (lines, cursor_row, cursor_col)
 }
 
 /// Wrap `text` cleanly on word boundaries into lines of at most `max_width` display columns.
@@ -247,6 +271,14 @@ mod tests {
         assert_eq!(wrap_draft("hi\n", 10), vec!["hi", ""]);
         assert_eq!(wrap_draft("hi\nthere\n", 10), vec!["hi", "there", ""]);
         assert_eq!(wrap_draft("abcdef\ng", 4), vec!["abcd", "ef", "g"]);
+
+        let (lines, row, col) = super::wrap_draft_with_cursor("hello\nworld", 5, 10);
+        assert_eq!(lines, vec!["hello", "world"]);
+        assert_eq!((row, col), (0, 5));
+        let (_, row2, col2) = super::wrap_draft_with_cursor("hello\nworld", 6, 10);
+        assert_eq!((row2, col2), (1, 0));
+        let (_, row3, col3) = super::wrap_draft_with_cursor("abcdef", 4, 4);
+        assert_eq!((row3, col3), (1, 0));
 
         let win = window_range(20, 15, 5);
         assert_eq!(win.len(), 5);

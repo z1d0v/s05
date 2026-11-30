@@ -2,6 +2,7 @@
 //! `header`, `chat`, `overlays`, and `modals`.
 
 mod chat;
+mod composer;
 mod header;
 mod media_modals;
 mod modals;

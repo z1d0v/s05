@@ -37,6 +37,7 @@ impl WorkspaceState {
         for mut next in incoming {
             if let Some(old) = prior.remove(&next.id) {
                 next.draft = old.draft;
+                next.draft_cursor = old.draft_cursor;
                 next.anchor = old.anchor;
                 next.loaded_history = old.loaded_history;
                 next.messages = old.messages;

@@ -228,11 +228,29 @@ fn composer_shift_enter_and_multiline_paste_insert_newlines_and_send() {
         &mut st,
         InputEvent::Paste(zeroize::Zeroizing::new("\r\nline two".to_string())),
     );
+
+    // Arrow keys, Home/End, mid-draft insert, and Delete edit around the cursor.
+    update(&mut st, InputEvent::Key(GateKey::Up)); // row 0, end of "line one"
+    update(&mut st, InputEvent::Key(GateKey::Left)); // before 'e'
+    update(&mut st, InputEvent::Key(GateKey::Char('!'))); // "line on!e\nline two"
+    update(&mut st, InputEvent::Key(GateKey::Delete)); // deletes 'e' -> "line on!\nline two"
+    update(&mut st, InputEvent::Key(GateKey::Home));
+    update(&mut st, InputEvent::Key(GateKey::Char('>'))); // ">line on!\nline two"
+    update(&mut st, InputEvent::Key(GateKey::Down)); // row 1, col 1 -> after 'l'
+    update(&mut st, InputEvent::Key(GateKey::End));
+    update(&mut st, InputEvent::Key(GateKey::Char('.'))); // ">line on!\nline two."
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some(">line on!\nline two.")
+    );
+
     let send_fx = update(&mut st, InputEvent::Key(GateKey::Enter));
     assert_eq!(send_fx.len(), 1);
     assert!(matches!(
         &send_fx[0],
-        Effect::SendMessage { text, .. } if text == "line one\nline two"
+        Effect::SendMessage { text, .. } if text == ">line on!\nline two."
     ));
 }
 

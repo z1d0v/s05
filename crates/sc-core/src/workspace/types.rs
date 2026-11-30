@@ -133,6 +133,7 @@ pub struct Conversation {
     pub loaded_history: bool,
     pub messages: Vec<ChatMessage>,
     pub draft: String,
+    pub draft_cursor: Option<usize>,
     pub anchor: TranscriptAnchor,
     /// Monotonic uptime ms until which the remote contact's typing indicator stays visible.
     pub peer_typing_until_ms: u64,
@@ -165,6 +166,7 @@ impl Conversation {
             loaded_history: false,
             messages: Vec::new(),
             draft: String::new(),
+            draft_cursor: None,
             anchor: TranscriptAnchor::default(),
             peer_typing_until_ms: 0,
         }
