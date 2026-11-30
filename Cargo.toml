@@ -39,7 +39,7 @@ chacha20poly1305 = "0.10"
 command-fds = "0.3"
 crc32fast = "1.4"
 crossterm = "0.28"
-ed25519-dalek = { version = "2.1", features = ["zeroize"] }
+ed25519-dalek = { version = "3.0", features = ["zeroize"] }
 getrandom = "0.3"
 hex = "0.4"
 hkdf = "0.12"

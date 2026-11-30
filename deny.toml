@@ -3,7 +3,12 @@ all-features = false
 no-default-features = false
 
 [advisories]
-ignore = []
+ignore = [
+  { id = "RUSTSEC-2024-0436", reason = "Transitive proc-macro dependency of ratatui 0.29 (paste); no runtime impact and no 0.29 upgrade available" },
+  { id = "RUSTSEC-2026-0370", reason = "Transitive dependency of zbus 5 (zvariant merged into zbus 6); tracked for future zbus 6 migration" },
+  { id = "RUSTSEC-2026-0371", reason = "Transitive dependency of zbus 5 (zbus_names merged into zbus 6); tracked for future zbus 6 migration" },
+  { id = "RUSTSEC-2026-0372", reason = "Transitive dependency of zbus 5 (zvariant_derive merged into zbus 6); tracked for future zbus 6 migration" },
+]
 
 [licenses]
 unused-allowed-license = "allow"
