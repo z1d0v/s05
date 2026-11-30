@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.3] - 2026-11-30
+
+### Security
+
+- **Upgraded `ed25519-dalek` to `3.0` (`curve25519-dalek` `5.1.0`):** resolves `RUSTSEC-2026-0620` (AVX-512 scalar multiplication advisory).
+
+### Fixed
+
+- **ONS lookup timeout & feedback:** bounded ONS `oxend_request` overall timeouts (`8s` per node, `20s` total cap instead of `90s`) and rendered live lookup status and errors directly inside the `New conversation` overlay card.
+- **Hermetic CI tests & `cargo deny`:** skipped the live-helper `listen` step in `cli_binary` when `session-client` is not built and documented transitive unmaintained crate ignores in `deny.toml`.
+
 ## [0.9.2] - 2026-11-29
 
 ### Added
