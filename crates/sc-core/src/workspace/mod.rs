@@ -71,13 +71,13 @@ pub(crate) fn search_query_effects(ws: &mut WorkspaceState) -> Vec<Effect> {
 }
 
 pub(crate) fn handle_paste(ws: &mut WorkspaceState, text: &str) -> Vec<Effect> {
-    let cleaned = clean_paste_line(text);
     if let Some(search) = &mut ws.search {
-        search.query.push_str(&cleaned);
+        search.query.push_str(&clean_paste_line(text));
         search.selected = 0;
         return search_query_effects(ws);
     }
     if ws.composing {
+        let cleaned = crate::forward::clean_paste_multiline(text);
         if let Some(chat) = ws.active_conversation_mut() {
             chat.draft.push_str(&cleaned);
         }

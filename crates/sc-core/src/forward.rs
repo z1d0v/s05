@@ -21,6 +21,27 @@ pub(crate) fn clean_paste_line(text: &str) -> Zeroizing<String> {
     )
 }
 
+/// Clean pasted text for multi-line chat drafts, preserving line breaks (`\r\n`/`\r` -> `\n`).
+pub(crate) fn clean_paste_multiline(text: &str) -> Zeroizing<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    let _ = chars.next();
+                }
+                out.push('\n');
+            }
+            '\n' => out.push('\n'),
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    Zeroizing::new(out)
+}
+
 /// Enforce the rule that single-sentence navbar notices do not end with a trailing `.`.
 pub fn normalize_notice(text: &str) -> String {
     let trimmed = text.trim();

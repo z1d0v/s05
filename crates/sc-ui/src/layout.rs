@@ -96,6 +96,12 @@ pub fn wrap_draft(text: &str, max_width: usize) -> Vec<String> {
     let mut current_w = 0;
 
     for ch in text.chars() {
+        if ch == '\n' {
+            lines.push(current);
+            current = String::new();
+            current_w = 0;
+            continue;
+        }
         let cw = ch.width().unwrap_or(0);
         if current_w + cw > w && !current.is_empty() {
             lines.push(current);
@@ -237,6 +243,10 @@ mod tests {
 
         let draft = wrap_draft("abc  def", 5);
         assert_eq!(draft, vec!["abc  ", "def"]);
+
+        assert_eq!(wrap_draft("hi\n", 10), vec!["hi", ""]);
+        assert_eq!(wrap_draft("hi\nthere\n", 10), vec!["hi", "there", ""]);
+        assert_eq!(wrap_draft("abcdef\ng", 4), vec!["abcd", "ef", "g"]);
 
         let win = window_range(20, 15, 5);
         assert_eq!(win.len(), 5);

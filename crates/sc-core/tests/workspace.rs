@@ -186,6 +186,57 @@ fn composer_keeps_draft_on_esc_obeys_field_gate_and_emits_send() {
 }
 
 #[test]
+fn composer_shift_enter_and_multiline_paste_insert_newlines_and_send() {
+    let mut st = sample_workspace();
+    update(&mut st, InputEvent::Key(GateKey::Enter));
+
+    for ch in "line one".chars() {
+        update(&mut st, InputEvent::Key(GateKey::Char(ch)));
+    }
+    let fx = update(&mut st, InputEvent::Key(GateKey::ShiftEnter));
+    assert!(fx.iter().all(|e| !matches!(e, Effect::SendMessage { .. })));
+    for ch in "line two".chars() {
+        update(&mut st, InputEvent::Key(GateKey::Char(ch)));
+    }
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some("line one\nline two")
+    );
+
+    // Backspace deletes across the newline cleanly.
+    for _ in 0.."line two".len() {
+        update(&mut st, InputEvent::Key(GateKey::Backspace));
+    }
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some("line one\n")
+    );
+    update(&mut st, InputEvent::Key(GateKey::Backspace));
+    assert_eq!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str()),
+        Some("line one")
+    );
+
+    // Multi-line paste preserves line breaks in the composer.
+    update(
+        &mut st,
+        InputEvent::Paste(zeroize::Zeroizing::new("\r\nline two".to_string())),
+    );
+    let send_fx = update(&mut st, InputEvent::Key(GateKey::Enter));
+    assert_eq!(send_fx.len(), 1);
+    assert!(matches!(
+        &send_fx[0],
+        Effect::SendMessage { text, .. } if text == "line one\nline two"
+    ));
+}
+
+#[test]
 fn side_list_focus_and_conversations_overlay_and_note_to_self() {
     let mut st = sample_workspace();
     update(&mut st, InputEvent::Key(GateKey::Char('o')));

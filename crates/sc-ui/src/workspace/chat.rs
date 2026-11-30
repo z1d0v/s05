@@ -62,7 +62,7 @@ pub(crate) fn render_chat_pane(
     let banner_h: u16 = if banner.is_some() { 1 } else { 0 };
 
     let draft_col_w = area.width.saturating_sub(6).max(1) as usize;
-    let clean_draft = sanitize_display(&chat.draft);
+    let clean_draft = sanitize_multiline(&chat.draft);
     let wrapped_draft = wrap_draft(&clean_draft, draft_col_w);
     let visible_draft_rows = (wrapped_draft.len() as u16).clamp(1, 4);
     let composer_h = if gated_request {
@@ -482,5 +482,14 @@ fn render_composer(
         .border_style(box_border_style)
         .padding(Padding::horizontal(1))
         .style(bg_style(p));
+    let visible_rows = lines.len();
     frame.render_widget(Paragraph::new(lines).block(block).style(bg_style(p)), area);
+
+    if ws.composing && area.width >= 6 && area.height >= 3 {
+        let last_seg = wrapped_draft.last().map(String::as_str).unwrap_or("");
+        let cursor_y = area.y + 1 + visible_rows.saturating_sub(1) as u16;
+        let max_x = area.x + area.width.saturating_sub(2);
+        let cursor_x = (area.x + 4 + last_seg.width() as u16).min(max_x);
+        frame.set_cursor_position((cursor_x, cursor_y));
+    }
 }

@@ -27,6 +27,12 @@ pub(super) fn handle_composer_key(
             }
             Vec::new()
         }
+        GateKey::ShiftEnter => {
+            if let Some(chat) = ws.active_conversation_mut() {
+                chat.draft.push('\n');
+            }
+            ws.maybe_emit_typing(true)
+        }
         GateKey::Ctrl('o') => {
             ws.composing = false;
             if crate::workspace::compute_side_list_width(ws.viewport_cols).is_some() {

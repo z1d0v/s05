@@ -2,6 +2,10 @@
 
 ## [0.9.4] - 2026-11-30
 
+### Added
+
+- **Multi-line chat composer (`Shift+Enter`):** press `Shift+Enter` (or `Alt+Enter`) while typing to insert a new line, with Kitty keyboard protocol disambiguation, multi-line paste support, and live cursor tracking across wrapped lines.
+
 ### Fixed
 
 - **Service-node strike-cache deadlock & outage recovery:** stopped local UDP/captive-portal outages and offline send errors from poisoning the service-node strike cache for 48 hours, cleared strikes on successful connections or strike-starved pool refreshes, and added least-struck node fallback so onion paths and ONS lookups recover automatically when connectivity returns.

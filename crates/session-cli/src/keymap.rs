@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -53,7 +54,8 @@ impl TerminalGuard {
             stdout,
             EnterAlternateScreen,
             EnableBracketedPaste,
-            EnableFocusChange
+            EnableFocusChange,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         ) {
             let _ = disable_raw_mode();
             return Err(err);
@@ -69,6 +71,7 @@ impl Drop for TerminalGuard {
         let mut stdout = io::stdout();
         let _ = execute!(
             stdout,
+            PopKeyboardEnhancementFlags,
             DisableFocusChange,
             DisableBracketedPaste,
             LeaveAlternateScreen
@@ -142,6 +145,11 @@ pub fn map_key(key: KeyEvent) -> Option<GateKey> {
             return Some(GateKey::Ctrl(c.to_ascii_lowercase()));
         }
     }
+    if code == KeyCode::Enter
+        && (modifiers.contains(KeyModifiers::SHIFT) || modifiers.contains(KeyModifiers::ALT))
+    {
+        return Some(GateKey::ShiftEnter);
+    }
     if modifiers.contains(KeyModifiers::ALT) {
         return None;
     }
@@ -152,6 +160,7 @@ pub fn map_key(key: KeyEvent) -> Option<GateKey> {
         KeyCode::Esc => Some(GateKey::Esc),
         KeyCode::Backspace => Some(GateKey::Backspace),
         KeyCode::Delete => Some(GateKey::Delete),
+        KeyCode::Tab if modifiers.contains(KeyModifiers::SHIFT) => Some(GateKey::BackTab),
         KeyCode::Tab => Some(GateKey::Tab),
         KeyCode::BackTab => Some(GateKey::BackTab),
         KeyCode::Home => Some(GateKey::Home),
@@ -194,6 +203,24 @@ mod tests {
         assert_eq!(
             translate_event(Event::Key(backtab)),
             Some(InputEvent::Key(GateKey::BackTab))
+        );
+
+        let shift_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT);
+        assert_eq!(
+            translate_event(Event::Key(shift_enter)),
+            Some(InputEvent::Key(GateKey::ShiftEnter))
+        );
+
+        let alt_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT);
+        assert_eq!(
+            translate_event(Event::Key(alt_enter)),
+            Some(InputEvent::Key(GateKey::ShiftEnter))
+        );
+
+        let plain_enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(
+            translate_event(Event::Key(plain_enter)),
+            Some(InputEvent::Key(GateKey::Enter))
         );
     }
 }

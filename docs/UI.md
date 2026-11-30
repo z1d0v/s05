@@ -51,6 +51,7 @@ shortcuts panel.
 | Key | Action |
 | --- | --- |
 | `Enter` | Open highlighted chat (focusing chat), accept open request, or send message |
+| `Shift-Enter` | Insert a new line while typing in the chat composer |
 | `Esc` | Stop typing (keeping draft), toggle focus between chat and open side list, return from image viewer to Files, close overlay, or clear search (never quits) |
 | `Left` / `Right` | Switch focus between side list and active chat |
 | `i` | Start typing in active chat |
