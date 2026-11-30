@@ -265,10 +265,12 @@ fn handle_new_conversation(state: &mut AppState, key: GateKey) -> Vec<Effect> {
     match key {
         GateKey::Esc => {
             state.modal = None;
+            state.notice = None;
             Vec::new()
         }
         GateKey::Backspace => {
             input.pop();
+            state.notice = None;
             Vec::new()
         }
         GateKey::Enter => {

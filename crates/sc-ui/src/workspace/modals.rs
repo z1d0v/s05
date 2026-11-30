@@ -364,9 +364,17 @@ fn select_row(label: &str, selected: bool, _width: usize, p: Palette) -> Line<'s
     }
 }
 
-/// Render the New conversation overlay (`n` / `+`).
-pub fn render_new_conversation(input: &str, p: Palette, area: Rect, frame: &mut Frame<'_>) {
-    let lines = vec![
+/// Render the New conversation overlay (`n` / `+`), showing ONS lookup status or
+/// errors directly inside the card so they are never hidden behind the dimmed backdrop.
+pub fn render_new_conversation(
+    input: &str,
+    notice: Option<&str>,
+    p: Palette,
+    area: Rect,
+    frame: &mut Frame<'_>,
+) {
+    let w = modal_inner_w(area);
+    let mut lines = vec![
         Line::from("Account ID (05...) or Session Username (ONS)"),
         Line::from(""),
         Line::from(vec![
@@ -374,6 +382,17 @@ pub fn render_new_conversation(input: &str, p: Palette, area: Rect, frame: &mut 
             Span::styled(sanitize_display(input), bg_style(p)),
         ]),
     ];
+    if let Some(msg) = notice.map(str::trim).filter(|s| !s.is_empty()) {
+        lines.push(Line::from(""));
+        let style = if msg.starts_with("Looking up ") {
+            green_style(p)
+        } else {
+            muted_style(p)
+        };
+        for seg in crate::layout::wrap_words(&sanitize_display(msg), w) {
+            lines.push(Line::from(Span::styled(seg, style)));
+        }
+    }
     render_card(Some("New conversation"), lines, p, area, frame);
 }
 

@@ -162,6 +162,18 @@ fn note_to_self_label_wins_everywhere_and_modals_fit_80x24() {
         );
     }
 
+    // New conversation modal renders ONS lookup status/errors inside the card at 80x24.
+    st.modal = Some(Modal::NewConversation {
+        input: "jagerman".to_string(),
+    });
+    st.notice = Some("Timed out looking up Session Username.".to_string());
+    let ons_lines = draw(&st, 80, 24);
+    assert!(ons_lines.iter().all(|l| l.width() <= 80));
+    assert!(ons_lines
+        .join("\n")
+        .contains("Timed out looking up Session Username."));
+    st.notice = None;
+
     // Reaction pills render cleanly under messages in the transcript.
     if let Some(w) = st.workspace_mut() {
         w.conversations[0].messages[0].reactions = vec![

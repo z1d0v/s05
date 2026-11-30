@@ -379,6 +379,7 @@ pub fn update(state: &mut AppState, event: InputEvent) -> Vec<Effect> {
 fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let cleaned = clean_paste_line(text);
     if paste_into_modal(&mut state.modal, &cleaned) {
+        state.notice = None;
         return Vec::new();
     }
     match &mut state.mode {

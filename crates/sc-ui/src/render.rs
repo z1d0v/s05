@@ -184,7 +184,7 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
             render_expiry_menu(*selected, p, area, frame);
         }
         Some(Modal::NewConversation { input }) => {
-            render_new_conversation(input, p, area, frame);
+            render_new_conversation(input, state.notice.as_deref(), p, area, frame);
         }
         Some(Modal::Attach { stage, .. }) => {
             render_attach_modal(stage, p, area, frame);

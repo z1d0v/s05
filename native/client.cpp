@@ -832,9 +832,11 @@ struct OwnedWait {
     std::optional<std::vector<std::byte>> picture;
 };
 
-bool wait_for_owned(const std::shared_ptr<OwnedWait>& wait) {
+bool wait_for_owned(
+        const std::shared_ptr<OwnedWait>& wait,
+        std::chrono::seconds timeout = 90s) {
     std::unique_lock<std::mutex> lock(wait->mu);
-    if (!wait->cv.wait_for(lock, 90s, [wait] { return wait->finished; })) {
+    if (!wait->cv.wait_for(lock, timeout, [wait] { return wait->finished; })) {
         wait->ignored = true;
         return false;
     }
@@ -2807,7 +2809,8 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                                 std::string{"oxend_request"},
                                 body,
                                 session::network::RequestCategory::standard_small,
-                                10s};
+                                8s,
+                                8s};
                         net->send_request(std::move(req), [self](
                                 bool success,
                                 bool timeout,
@@ -2843,7 +2846,7 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 });
                 spawn_async_wait(wait, [id, lower](const std::shared_ptr<OwnedWait>& w) {
                     nlohmann::json result = {{"e", "ons"}, {"id", id}, {"name", lower}, {"ok", false}};
-                    if (wait_for_owned(w)) {
+                    if (wait_for_owned(w, 20s)) {
                         result["ok"] = w->ok;
                         if (w->ok) {
                             result["sessionId"] = w->text;
