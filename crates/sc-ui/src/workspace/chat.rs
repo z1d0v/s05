@@ -28,6 +28,9 @@ use crate::{sanitize_display, sanitize_multiline};
 /// - Narrow chat panes (`width < 80`): 15 cols (`"not sent 14:35"`) + 2-col gap
 const WIDE_RIGHT_COL_W: usize = 32;
 const NARROW_RIGHT_COL_W: usize = 15;
+/// Fixed timestamp slot width (`HH:MM` = 5 cols) so delivery status labels
+/// align vertically whether paired with `1d`, `12d`, `1m`, or `13:55`.
+const TS_COL_W: usize = 5;
 
 /// Render the open chat transcript, optional banner/reply bar, and rounded composer.
 pub(crate) fn render_chat_pane(
@@ -186,7 +189,12 @@ fn render_transcript(
             sanitize_display(&msg.timestamp_label)
         };
         let sep_w = usize::from(!status_tag.is_empty() && !ts.is_empty());
-        let right_w = status_tag.width() + sep_w + ts.width();
+        let ts_slot_w = if !status_tag.is_empty() && !ts.is_empty() {
+            ts.width().max(TS_COL_W)
+        } else {
+            ts.width()
+        };
+        let right_w = status_tag.width() + sep_w + ts_slot_w;
 
         let text = sanitize_multiline(&msg.text);
         let raw_att_name = msg.files.first().map(|att| sanitize_display(&att.name));
@@ -286,7 +294,8 @@ fn render_transcript(
             if !status_tag.is_empty() {
                 spans.push(Span::styled(status_tag, status_style));
                 if !ts.is_empty() {
-                    spans.push(Span::styled(" ", muted_style(p)));
+                    let gap = 1 + ts_slot_w.saturating_sub(ts.width());
+                    spans.push(Span::styled(" ".repeat(gap), muted_style(p)));
                 }
             }
             if !ts.is_empty() {

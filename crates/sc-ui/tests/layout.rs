@@ -653,6 +653,52 @@ fn outgoing_status_is_dim_or_error_never_green_and_wraps_before_right_column() {
                     failure_reason: None,
                     reactions: Vec::new(),
                 },
+                ChatMessage {
+                    id: "m5".into(),
+                    hash: None,
+                    library_id: 5,
+                    sent_at_ms: now - 86_400_000,
+                    sender_label: "You".into(),
+                    text: "yesterday read".into(),
+                    mine: true,
+                    unread: false,
+                    timestamp_label: String::new(),
+                    status: Some(sc_core::workspace::SendStatus::Read),
+                    reply_to_library_id: None,
+                    reply_to_text: None,
+                    unsupported: false,
+                    history: false,
+                    files: Vec::new(),
+                    voice: false,
+                    local_path: None,
+                    attempt_id: None,
+                    upload: None,
+                    failure_reason: None,
+                    reactions: Vec::new(),
+                },
+                ChatMessage {
+                    id: "m6".into(),
+                    hash: None,
+                    library_id: 6,
+                    sent_at_ms: now,
+                    sender_label: "You".into(),
+                    text: "today read".into(),
+                    mine: true,
+                    unread: false,
+                    timestamp_label: String::new(),
+                    status: Some(sc_core::workspace::SendStatus::Read),
+                    reply_to_library_id: None,
+                    reply_to_text: None,
+                    unsupported: false,
+                    history: false,
+                    files: Vec::new(),
+                    voice: false,
+                    local_path: None,
+                    attempt_id: None,
+                    upload: None,
+                    failure_reason: None,
+                    reactions: Vec::new(),
+                },
             ];
         }
     }
@@ -710,6 +756,18 @@ fn outgoing_status_is_dim_or_error_never_green_and_wraps_before_right_column() {
         }
     }
     assert!(checked_1d, "expected to verify gutter before 1d: {plain}");
+
+    // Delivery status labels align vertically regardless of timestamp width (`1d` vs `14:35`).
+    let read_1d_col = rows
+        .iter()
+        .find(|r| r.contains("yesterday read"))
+        .and_then(|r| r.rfind("read"));
+    let read_time_col = rows
+        .iter()
+        .find(|r| r.contains("today read"))
+        .and_then(|r| r.rfind("read"));
+    assert!(read_1d_col.is_some());
+    assert_eq!(read_1d_col, read_time_col);
 }
 
 #[test]

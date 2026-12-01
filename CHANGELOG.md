@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Linux Secret Service keyring fallback:** fall back to enumerating persistent (non-`/session`) Secret Service collections and searching across all unlocked persistent collections when the `default`/`login` keyring aliases are unset or unloaded.
+- **Aligned message status column:** fixed the right-hand timestamp slot width (`5` columns) in chat transcripts so delivery status labels (`read`, `sent`, `sending`, `failed`, etc.) align vertically regardless of whether the timestamp is `HH:MM` or compact relative (`1d`, `12d`, `2m`, `1y`).
+
 ## [0.9.4] - 2026-11-30
 
 ### Added
