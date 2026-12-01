@@ -57,26 +57,30 @@ pub(super) fn handle_composer_key(
             Vec::new()
         }
         GateKey::Up => {
+            let wrap_w = super::composer_interior_width(ws.viewport_cols, ws.side_list_open);
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft_move_up();
+                chat.draft_move_up(wrap_w);
             }
             Vec::new()
         }
         GateKey::Down => {
+            let wrap_w = super::composer_interior_width(ws.viewport_cols, ws.side_list_open);
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft_move_down();
+                chat.draft_move_down(wrap_w);
             }
             Vec::new()
         }
         GateKey::Home => {
+            let wrap_w = super::composer_interior_width(ws.viewport_cols, ws.side_list_open);
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft_move_home();
+                chat.draft_move_home(wrap_w);
             }
             Vec::new()
         }
         GateKey::End => {
+            let wrap_w = super::composer_interior_width(ws.viewport_cols, ws.side_list_open);
             if let Some(chat) = ws.active_conversation_mut() {
-                chat.draft_move_end();
+                chat.draft_move_end(wrap_w);
             }
             Vec::new()
         }

@@ -12,7 +12,7 @@ mod types;
 
 pub use crate::help::HELP_SECTIONS;
 pub use crate::policy::ReactionInfo;
-pub use draft::DraftCursor;
+pub use draft::{composer_interior_width, wrap_draft_with_cursor, DraftCursor};
 pub use search::{
     compute_side_list_width, RemoteSearchHit, SearchHit, SearchHitKind, SearchScope, SearchState,
     UnreadDivider,

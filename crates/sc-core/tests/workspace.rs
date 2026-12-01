@@ -287,6 +287,46 @@ fn composer_shift_enter_and_multiline_paste_insert_newlines_and_send() {
             .map(|c| c.draft.as_str()),
         Some("")
     );
+
+    // Visual-line Up/Down walks soft-wrapped lines inside a sentence before moving to the next `\n` paragraph.
+    if let Some(ws) = st.workspace_mut() {
+        ws.viewport_cols = 80;
+        ws.side_list_open = true; // chat pane width = 35 -> composer interior width = 29
+    }
+    let long_draft = "alpha beta gamma delta epsilon zeta\nsecond paragraph";
+    update(
+        &mut st,
+        InputEvent::Paste(zeroize::Zeroizing::new(long_draft.to_string())),
+    );
+    // Start at row 0 col 0 ("alpha ..."), press Down -> must land on row 1 ("epsilon zeta"), not "second paragraph".
+    update(&mut st, InputEvent::Key(GateKey::Up)); // row 1 -> row 0? Let's move to very start first:
+    update(&mut st, InputEvent::Key(GateKey::Ctrl('a')));
+    update(&mut st, InputEvent::Key(GateKey::Left)); // byte 0 (row 0, col 0)
+    update(&mut st, InputEvent::Key(GateKey::Down)); // row 1, col 0 ("epsilon zeta")
+    update(&mut st, InputEvent::Key(GateKey::Char('#')));
+    assert!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .is_some_and(|c| c
+                .draft
+                .starts_with("alpha beta gamma delta #epsilon zeta\nsecond")),
+        "Down from wrapped row 0 must land on wrapped row 1, got {:?}",
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str())
+    );
+    // Pressing Down again lands on the next paragraph ("second paragraph").
+    update(&mut st, InputEvent::Key(GateKey::Down));
+    update(&mut st, InputEvent::Key(GateKey::Char('*')));
+    assert!(
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .is_some_and(|c| c.draft.contains("\ns*econd paragraph")),
+        "second Down must land on paragraph 2 at col 1, got {:?}",
+        st.workspace()
+            .and_then(|w| w.active_conversation())
+            .map(|c| c.draft.as_str())
+    );
 }
 
 #[test]

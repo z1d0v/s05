@@ -90,53 +90,16 @@ pub fn wrap_draft(text: &str, max_width: usize) -> Vec<String> {
     wrap_draft_with_cursor(text, text.len(), max_width).0
 }
 
-/// Wrap `text` for the multi-line composer and compute `(lines, cursor_row, cursor_col)`
-/// for `cursor_byte` (clamped to a char boundary within `text`).
+/// Word-wrapping draft layout for the composer that preserves spaces and
+/// explicit `\n` breaks, only splitting a word mid-word when the word itself
+/// exceeds `max_width`, and computes `(lines, cursor_row, cursor_col)` for
+/// `cursor_byte` (clamped to a char boundary within `text`).
 pub fn wrap_draft_with_cursor(
     text: &str,
     cursor_byte: usize,
     max_width: usize,
 ) -> (Vec<String>, usize, usize) {
-    let w = max_width.max(1);
-    if text.is_empty() {
-        return (vec![String::new()], 0, 0);
-    }
-    let mut target = cursor_byte.min(text.len());
-    while target > 0 && !text.is_char_boundary(target) {
-        target -= 1;
-    }
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    let mut current_w = 0;
-    let mut cursor_pos: Option<(usize, usize)> = None;
-
-    for (byte_idx, ch) in text.char_indices() {
-        if ch == '\n' {
-            if byte_idx == target {
-                cursor_pos = Some((lines.len(), current_w));
-            }
-            lines.push(current);
-            current = String::new();
-            current_w = 0;
-            continue;
-        }
-        let cw = ch.width().unwrap_or(0);
-        if current_w + cw > w && !current.is_empty() {
-            lines.push(current);
-            current = String::new();
-            current_w = 0;
-        }
-        if byte_idx == target {
-            cursor_pos = Some((lines.len(), current_w));
-        }
-        current.push(ch);
-        current_w += cw;
-    }
-    let end_row = lines.len();
-    let end_col = current_w;
-    lines.push(current);
-    let (cursor_row, cursor_col) = cursor_pos.unwrap_or((end_row, end_col));
-    (lines, cursor_row, cursor_col)
+    sc_core::workspace::wrap_draft_with_cursor(text, cursor_byte, max_width)
 }
 
 /// Wrap `text` cleanly on word boundaries into lines of at most `max_width` display columns.
@@ -279,6 +242,14 @@ mod tests {
         assert_eq!((row2, col2), (1, 0));
         let (_, row3, col3) = super::wrap_draft_with_cursor("abcdef", 4, 4);
         assert_eq!((row3, col3), (1, 0));
+
+        // Word-boundary wrapping never splits words mid-word unless wider than max_width.
+        let (wlines, wrow, wcol) = super::wrap_draft_with_cursor("hello world", 8, 8);
+        assert_eq!(wlines, vec!["hello ", "world"]);
+        assert_eq!((wrow, wcol), (1, 2)); // cursor on 'r' of "world"
+        let (exact, erow, ecol) = super::wrap_draft_with_cursor("hello world", 6, 5);
+        assert_eq!(exact, vec!["hello", "world"]);
+        assert_eq!((erow, ecol), (1, 0)); // space at wrap boundary does not indent "world"
 
         let win = window_range(20, 15, 5);
         assert_eq!(win.len(), 5);
