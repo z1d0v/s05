@@ -202,6 +202,16 @@ fn is_session_collection(path: &str) -> bool {
     path.trim_end_matches('/').ends_with("/session")
 }
 
+fn push_persistent_collection(candidates: &mut Vec<String>, path: &str) {
+    if !path.is_empty()
+        && path != PROMPT_NONE
+        && !is_session_collection(path)
+        && !candidates.iter().any(|existing| existing == path)
+    {
+        candidates.push(path.to_string());
+    }
+}
+
 struct ActiveSession<'a> {
     conn: &'a zbus::blocking::Connection,
     path: zbus::zvariant::OwnedObjectPath,
@@ -235,7 +245,9 @@ impl SecretServiceKeyring {
         bool::try_from(&val).map_err(|_| KeyringError::Unavailable)
     }
 
-    fn select_collection(conn: &zbus::blocking::Connection) -> Result<String, KeyringError> {
+    fn candidate_collections(
+        conn: &zbus::blocking::Connection,
+    ) -> Result<Vec<String>, KeyringError> {
         let svc = zbus::blocking::Proxy::new(conn, SERVICE, SERVICE_PATH, SERVICE_IFACE)
             .map_err(|_| KeyringError::Unavailable)?;
         let mut candidates: Vec<String> = Vec::new();
@@ -243,29 +255,50 @@ impl SecretServiceKeyring {
             if let Ok(path) =
                 svc.call::<_, _, zbus::zvariant::OwnedObjectPath>("ReadAlias", &(alias,))
             {
-                let s = path.as_str().to_string();
-                if !s.is_empty()
-                    && s != PROMPT_NONE
-                    && !is_session_collection(&s)
-                    && !candidates.contains(&s)
-                {
-                    candidates.push(s);
+                push_persistent_collection(&mut candidates, path.as_str());
+            }
+        }
+        // Fallback to persistent Secret Service collections if aliases are unset.
+        if let Ok(props) = zbus::blocking::Proxy::new(conn, SERVICE, SERVICE_PATH, PROPS_IFACE) {
+            if let Ok(val) = props
+                .call::<_, _, zbus::zvariant::OwnedValue>("Get", &(SERVICE_IFACE, "Collections"))
+            {
+                if let Ok(paths) = Vec::<zbus::zvariant::OwnedObjectPath>::try_from(val) {
+                    for path in paths {
+                        push_persistent_collection(&mut candidates, path.as_str());
+                    }
                 }
             }
         }
+        Ok(candidates)
+    }
+
+    fn unlocked_collections(
+        conn: &zbus::blocking::Connection,
+    ) -> Result<Vec<String>, KeyringError> {
+        let mut unlocked = Vec::new();
         let mut saw_locked = false;
-        for path in candidates {
-            if let Ok(locked) = Self::read_locked(conn, &path) {
-                if !locked {
-                    return Ok(path);
-                }
-                saw_locked = true;
+        for path in Self::candidate_collections(conn)? {
+            match Self::read_locked(conn, &path) {
+                Ok(false) => unlocked.push(path),
+                Ok(true) => saw_locked = true,
+                Err(_) => {}
             }
         }
-        if saw_locked {
-            return Err(KeyringError::Locked);
+        if !unlocked.is_empty() {
+            Ok(unlocked)
+        } else if saw_locked {
+            Err(KeyringError::Locked)
+        } else {
+            Err(KeyringError::Unavailable)
         }
-        Err(KeyringError::Unavailable)
+    }
+
+    fn select_collection(conn: &zbus::blocking::Connection) -> Result<String, KeyringError> {
+        Self::unlocked_collections(conn)?
+            .into_iter()
+            .next()
+            .ok_or(KeyringError::Unavailable)
     }
 
     fn open_dh_session<'a>(
@@ -395,14 +428,26 @@ impl SecretServiceKeyring {
 
     fn get_sync(attributes: &KeyringAttributes) -> Result<Zeroizing<[u8; 32]>, KeyringError> {
         let conn = Self::connect()?;
-        let col_path = Self::select_collection(&conn)?;
+        let collections = Self::unlocked_collections(&conn)?;
         let session = Self::open_dh_session(&conn)?;
-        let col = zbus::blocking::Proxy::new(&conn, SERVICE, col_path.as_str(), COLLECTION_IFACE)
-            .map_err(|_| KeyringError::Unavailable)?;
-        let found: Vec<zbus::zvariant::OwnedObjectPath> = col
-            .call("SearchItems", &(attributes.to_map(),))
-            .map_err(|_| KeyringError::Unavailable)?;
-        let item_path = found.first().ok_or(KeyringError::Missing)?;
+        let attr_map = attributes.to_map();
+        let mut found_item: Option<zbus::zvariant::OwnedObjectPath> = None;
+        for col_path in collections {
+            let Ok(col) =
+                zbus::blocking::Proxy::new(&conn, SERVICE, col_path.as_str(), COLLECTION_IFACE)
+            else {
+                continue;
+            };
+            if let Ok(found) =
+                col.call::<_, _, Vec<zbus::zvariant::OwnedObjectPath>>("SearchItems", &(&attr_map,))
+            {
+                if let Some(first) = found.into_iter().next() {
+                    found_item = Some(first);
+                    break;
+                }
+            }
+        }
+        let item_path = found_item.ok_or(KeyringError::Missing)?;
         let item = zbus::blocking::Proxy::new(&conn, SERVICE, item_path.as_str(), ITEM_IFACE)
             .map_err(|_| KeyringError::Unavailable)?;
         let (_sess, params, value, _ctype): (
@@ -424,23 +469,28 @@ impl SecretServiceKeyring {
 
     fn delete_sync(attributes: &KeyringAttributes) -> Result<(), KeyringError> {
         let conn = Self::connect()?;
-        let col_path = Self::select_collection(&conn)?;
-        let col = zbus::blocking::Proxy::new(&conn, SERVICE, col_path.as_str(), COLLECTION_IFACE)
-            .map_err(|_| KeyringError::Unavailable)?;
-        let found: Vec<zbus::zvariant::OwnedObjectPath> = col
-            .call("SearchItems", &(attributes.to_map(),))
-            .map_err(|_| KeyringError::Unavailable)?;
-        for item_path in found {
-            if item_path.as_str().is_empty() || item_path.as_str() == PROMPT_NONE {
-                continue;
-            }
-            let item = zbus::blocking::Proxy::new(&conn, SERVICE, item_path.as_str(), ITEM_IFACE)
+        let collections = Self::unlocked_collections(&conn)?;
+        let attr_map = attributes.to_map();
+        for col_path in collections {
+            let col =
+                zbus::blocking::Proxy::new(&conn, SERVICE, col_path.as_str(), COLLECTION_IFACE)
+                    .map_err(|_| KeyringError::Unavailable)?;
+            let found: Vec<zbus::zvariant::OwnedObjectPath> = col
+                .call("SearchItems", &(&attr_map,))
                 .map_err(|_| KeyringError::Unavailable)?;
-            let prompt: zbus::zvariant::OwnedObjectPath = item
-                .call("Delete", &())
-                .map_err(|_| KeyringError::Unavailable)?;
-            if is_prompt(prompt.as_str()) {
-                return Err(KeyringError::Locked);
+            for item_path in found {
+                if item_path.as_str().is_empty() || item_path.as_str() == PROMPT_NONE {
+                    continue;
+                }
+                let item =
+                    zbus::blocking::Proxy::new(&conn, SERVICE, item_path.as_str(), ITEM_IFACE)
+                        .map_err(|_| KeyringError::Unavailable)?;
+                let prompt: zbus::zvariant::OwnedObjectPath = item
+                    .call("Delete", &())
+                    .map_err(|_| KeyringError::Unavailable)?;
+                if is_prompt(prompt.as_str()) {
+                    return Err(KeyringError::Locked);
+                }
             }
         }
         Ok(())
@@ -450,8 +500,8 @@ impl SecretServiceKeyring {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_prompt, is_session_collection, KeyringAttributes, KeyringBackend, KeyringError,
-        MemoryKeyring,
+        is_prompt, is_session_collection, push_persistent_collection, KeyringAttributes,
+        KeyringBackend, KeyringError, MemoryKeyring,
     };
 
     #[test]
@@ -489,5 +539,24 @@ mod tests {
         assert!(is_session_collection(
             "/org/freedesktop/secrets/collection/session"
         ));
+
+        let mut cols = Vec::new();
+        for p in [
+            "",
+            "/",
+            "/org/freedesktop/secrets/collection/session",
+            "/org/freedesktop/secrets/collection/Default_5fKeyring_5f1",
+            "/org/freedesktop/secrets/collection/Default_5fKeyring_5f1",
+            "/org/freedesktop/secrets/collection/login",
+        ] {
+            push_persistent_collection(&mut cols, p);
+        }
+        assert_eq!(
+            cols,
+            vec![
+                "/org/freedesktop/secrets/collection/Default_5fKeyring_5f1".to_string(),
+                "/org/freedesktop/secrets/collection/login".to_string(),
+            ]
+        );
     }
 }
