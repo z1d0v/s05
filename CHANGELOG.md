@@ -1,12 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.5] - 2026-12-01
+
+### Changed
+
+- **Highlighted unread conversation rows:** unselected unread chats now show a theme-accent `●` dot on row 1 and a right-aligned bold accent `(N)` badge directly under the timestamp on row 2 (dimmed for muted chats).
+- **Cleaner, aligned message delivery status:** `sent` and `read` now show only on your latest outgoing message (keeping `sending`, `not sent`, `failed`, and `unknown` always visible), with a fixed 5-column timestamp slot so status labels align vertically across `HH:MM` and relative dates (`1d`, `12d`, `2m`, `1y`).
 
 ### Fixed
 
-- **Linux Secret Service keyring fallback:** fall back to enumerating persistent (non-`/session`) Secret Service collections and searching across all unlocked persistent collections when the `default`/`login` keyring aliases are unset or unloaded.
-- **Cleaner, aligned message status column:** show `sent` / `read` only on the latest outgoing message (always keeping `sending`, `not sent`, `failed`, and `unknown` visible on any message), and reserve a fixed 5-column timestamp slot so delivery status labels align vertically across `HH:MM` and relative dates (`1d`, `12d`, `2m`, `1y`).
-- **Highlighted unread conversation badges:** show a theme-accent `●` dot on unselected unread chats and a right-aligned bold accent `(N)` badge on row 2 directly under the timestamp (dimmed for muted chats) so unread conversations stand out cleanly in the list.
+- **Linux Secret Service keyring fallback:** fall back to persistent (non-`/session`) Secret Service collections and search across all unlocked collections when the `default`/`login` keyring aliases are unset or unloaded.
 
 ## [0.9.4] - 2026-11-30
 
@@ -63,6 +66,7 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.5]: https://github.com/z1d0v/session-cli/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/session-cli/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/z1d0v/session-cli/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/z1d0v/session-cli/compare/v0.9.1...v0.9.2

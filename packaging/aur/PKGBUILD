@@ -1,6 +1,6 @@
 # Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
 pkgname=session-cli
-pkgver=0.9.4
+pkgver=0.9.5
 pkgrel=1
 pkgdesc="Unofficial keyboard-first terminal client for Session"
 arch=('x86_64')
@@ -33,7 +33,7 @@ source=(
   "${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
   "libsession::git+https://github.com/session-foundation/libsession.git#commit=${_libsession_commit}"
 )
-# Replace the first checksum with `updpkgsums` after tagging v0.9.4 on GitHub.
+# Replace the first checksum with `updpkgsums` after tagging v0.9.5 on GitHub.
 # See packaging/aur/README.md for offline native dependency staging before AUR upload.
 sha256sums=(
   'SKIP'
