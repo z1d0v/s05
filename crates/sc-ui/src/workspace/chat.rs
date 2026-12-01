@@ -153,6 +153,7 @@ fn render_transcript(
         .map(|d| d.first_unread_id.as_str());
 
     let visible_msgs = chat.visible_messages();
+    let latest_mine_idx = visible_msgs.iter().rposition(|m| m.mine);
     let mut all_lines: Vec<Line<'static>> = Vec::new();
     let mut message_line_starts: Vec<usize> = Vec::with_capacity(visible_msgs.len());
 
@@ -182,7 +183,8 @@ fn render_transcript(
         } else {
             sanitize_display(&msg.sender_label)
         };
-        let (status_tag, status_style) = format_status_tag(msg, p);
+        let is_latest_mine = latest_mine_idx == Some(msg_idx);
+        let (status_tag, status_style) = format_status_tag(msg, is_latest_mine, p);
         let ts = if msg.sent_at_ms > 0 && (ws.wall_epoch_ms > 0 || msg.timestamp_label.is_empty()) {
             format_relative_stamp(msg.sent_at_ms, ws.wall_epoch_ms, ws.tz_offset_secs)
         } else {
@@ -373,7 +375,11 @@ fn render_transcript(
 /// Status is NEVER green: `sending`/`sent` share the dim timestamp color, while
 /// errors (`failed`) use `error_style` and warnings (`not sent`, `unknown`) use `warn_style`.
 /// Received text messages have no status label.
-fn format_status_tag(msg: &sc_core::workspace::ChatMessage, p: Palette) -> (String, Style) {
+fn format_status_tag(
+    msg: &sc_core::workspace::ChatMessage,
+    is_latest_mine: bool,
+    p: Palette,
+) -> (String, Style) {
     if let Some(att) = msg.files.first() {
         let size_str = format_byte_size(att.size);
         if msg.mine {
@@ -413,8 +419,9 @@ fn format_status_tag(msg: &sc_core::workspace::ChatMessage, p: Palette) -> (Stri
         match msg.status {
             Some(SendStatus::Pending) => ("not sent".to_string(), warn_style(p)),
             Some(SendStatus::Sending) => ("sending".to_string(), muted_style(p)),
-            Some(SendStatus::Sent) => ("sent".to_string(), muted_style(p)),
-            Some(SendStatus::Read) => ("read".to_string(), muted_style(p)),
+            Some(SendStatus::Sent) if is_latest_mine => ("sent".to_string(), muted_style(p)),
+            Some(SendStatus::Read) if is_latest_mine => ("read".to_string(), muted_style(p)),
+            Some(SendStatus::Sent | SendStatus::Read) => (String::new(), muted_style(p)),
             Some(SendStatus::Unknown) => ("unknown".to_string(), warn_style(p)),
             Some(SendStatus::Failed) => ("failed".to_string(), error_style(p)),
             None => (String::new(), muted_style(p)),

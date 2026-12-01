@@ -715,27 +715,34 @@ fn outgoing_status_is_dim_or_error_never_green_and_wraps_before_right_column() {
         .collect();
     let plain = rows.join("\n");
 
-    assert!(plain.contains("sent 14:35"));
+    // Older Sent/Read messages omit repetitive status labels; in-progress/error states
+    // (`sending`, `failed`) always show, and the latest outgoing message shows `read`/`sent`.
+    assert!(!plain.contains("sent 14:35"));
     assert!(plain.contains("sending 14:35"));
     assert!(plain.contains("failed 14:35"));
+    assert!(plain.contains("read 14:35"));
     assert!(plain.contains("1d"));
     assert!(!plain.contains("Yesterday"));
     assert!(!plain.contains("now"));
 
-    // Verify status colors: `sent` & `sending` are dim (muted_ink), `failed` is error_ink (never green!).
+    // Verify status colors: `read` & `sending` are dim (muted_ink), `failed` is error_ink (never green!).
     let mut checked_1d = false;
+    let mut checked_wrap = false;
     for (y, row) in rows.iter().enumerate() {
-        if let Some(pos) = row.find("sent 14:35") {
-            assert_eq!(buf[(pos as u16, y as u16)].fg, p.muted_ink);
-            // Continuation line below must not run underneath the `sent 14:35` column.
+        if row.contains("alpha beta gamma") {
+            let ts_pos = row.rfind("14:35").unwrap_or(0);
             let next_row = &rows[y + 1];
             let next_trimmed_end = next_row.trim_end().len();
             assert!(
-                next_trimmed_end < pos,
+                next_trimmed_end + 4 < ts_pos,
                 "wrapped continuation line ran under status/date column: {next_row}"
             );
+            checked_wrap = true;
         }
         if let Some(pos) = row.find("sending 14:35") {
+            assert_eq!(buf[(pos as u16, y as u16)].fg, p.muted_ink);
+        }
+        if let Some(pos) = row.find("read 14:35") {
             assert_eq!(buf[(pos as u16, y as u16)].fg, p.muted_ink);
         }
         if let Some(pos) = row.find("failed 14:35") {
@@ -755,16 +762,26 @@ fn outgoing_status_is_dim_or_error_never_green_and_wraps_before_right_column() {
             }
         }
     }
+    assert!(checked_wrap, "expected to verify wrap gutter: {plain}");
     assert!(checked_1d, "expected to verify gutter before 1d: {plain}");
 
-    // Delivery status labels align vertically regardless of timestamp width (`1d` vs `14:35`).
-    let read_1d_col = rows
-        .iter()
-        .find(|r| r.contains("yesterday read"))
-        .and_then(|r| r.rfind("read"));
+    // Older `yesterday read` hides its `read` tag when a newer outgoing message exists;
+    // when it IS the latest outgoing message, `read` aligns vertically with `read 14:35`.
+    let yesterday_row = rows.iter().find(|r| r.contains("yesterday read"));
+    assert!(yesterday_row.is_some_and(|r| r.rfind("read") == r.find("read")));
     let read_time_col = rows
         .iter()
         .find(|r| r.contains("today read"))
+        .and_then(|r| r.rfind("read"));
+    if let Some(ws) = st.workspace_mut() {
+        if let Some(chat) = ws.conversations.first_mut() {
+            chat.messages.pop(); // `m5` (1d old) is now the latest outgoing message
+        }
+    }
+    let rows_1d = draw_lines(&st, 80, 24);
+    let read_1d_col = rows_1d
+        .iter()
+        .find(|r| r.contains("yesterday read"))
         .and_then(|r| r.rfind("read"));
     assert!(read_1d_col.is_some());
     assert_eq!(read_1d_col, read_time_col);
