@@ -39,11 +39,20 @@ pub(crate) fn build_conversation_rows(
     for (pos, idx) in range.enumerate() {
         let (_, convo) = conversations[idx];
         let is_sel = idx == selected;
-        let marker = if is_sel { "> " } else { "  " };
-        let marker_style = if is_sel && focused {
-            green_style(p).add_modifier(Modifier::BOLD)
+        let has_bright_unread = convo.unread_count > 0 && !convo.muted;
+        let (marker, marker_style) = if is_sel {
+            (
+                "> ",
+                if focused {
+                    green_style(p).add_modifier(Modifier::BOLD)
+                } else {
+                    muted_style(p)
+                },
+            )
+        } else if has_bright_unread {
+            ("● ", green_style(p))
         } else {
-            muted_style(p)
+            ("  ", muted_style(p))
         };
 
         let mut tags = String::new();
@@ -58,9 +67,6 @@ pub(crate) fn build_conversation_rows(
         }
         if convo.is_request {
             tags.push_str(" · request");
-        }
-        if convo.unread_count > 0 {
-            tags.push_str(&format!(" ({})", convo.unread_count));
         }
 
         let title = sanitize_display(&convo.display_title());
@@ -80,7 +86,7 @@ pub(crate) fn build_conversation_rows(
 
         let name_style = if is_sel && focused {
             green_style(p).add_modifier(Modifier::BOLD)
-        } else if is_sel || convo.unread_count > 0 {
+        } else if is_sel || has_bright_unread {
             bg_style(p).add_modifier(Modifier::BOLD)
         } else {
             bg_style(p)
@@ -109,26 +115,44 @@ pub(crate) fn build_conversation_rows(
         }
         lines.push(Line::from(row1));
 
-        // Row 2: indented muted message preview, reserving a consistent right margin
-        // clear of the timestamp column (e.g. "14:35", "1d", "2m", "1y") plus breathing room.
+        // Row 2: indented muted message preview + right-aligned unread badge `(N)`
+        // directly underneath the timestamp column.
         if lines.len() < max_rows {
-            let right_reserve = stamp_w.max(5) + 4;
+            let badge = (convo.unread_count > 0).then(|| format!("({})", convo.unread_count));
+            let badge_w = badge.as_deref().map(UnicodeWidthStr::width).unwrap_or(0);
+            let right_reserve = stamp_w.max(badge_w).max(5) + 4;
             let preview_budget = if width > 2 + right_reserve + 8 {
                 width.saturating_sub(2 + right_reserve)
+            } else if badge_w > 0 && width > 2 + badge_w + 4 {
+                width.saturating_sub(2 + badge_w + 2)
             } else if show_stamp {
                 title_budget.saturating_sub(2).max(1)
             } else {
                 width.saturating_sub(2).max(1)
             };
             let preview_text = if preview.is_empty() {
-                "No messages yet".to_string()
+                fit_width("No messages yet", preview_budget)
             } else {
                 fit_width(&preview, preview_budget)
             };
-            lines.push(Line::from(vec![
+            let mut row2 = vec![
                 Span::styled("  ", bg_style(p)),
-                Span::styled(preview_text, muted_style(p)),
-            ]));
+                Span::styled(preview_text.clone(), muted_style(p)),
+            ];
+            if let Some(b) = badge {
+                let used = 2 + preview_text.width();
+                if used + 2 + badge_w <= width {
+                    let pad = width.saturating_sub(used + badge_w);
+                    let badge_style = if convo.muted {
+                        muted_style(p)
+                    } else {
+                        green_style(p).add_modifier(Modifier::BOLD)
+                    };
+                    row2.push(Span::styled(" ".repeat(pad), bg_style(p)));
+                    row2.push(Span::styled(b, badge_style));
+                }
+            }
+            lines.push(Line::from(row2));
         }
 
         // Row 3: blank spacer line between conversations

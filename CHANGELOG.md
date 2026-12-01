@@ -6,6 +6,7 @@
 
 - **Linux Secret Service keyring fallback:** fall back to enumerating persistent (non-`/session`) Secret Service collections and searching across all unlocked persistent collections when the `default`/`login` keyring aliases are unset or unloaded.
 - **Cleaner, aligned message status column:** show `sent` / `read` only on the latest outgoing message (always keeping `sending`, `not sent`, `failed`, and `unknown` visible on any message), and reserve a fixed 5-column timestamp slot so delivery status labels align vertically across `HH:MM` and relative dates (`1d`, `12d`, `2m`, `1y`).
+- **Highlighted unread conversation badges:** show a theme-accent `●` dot on unselected unread chats and a right-aligned bold accent `(N)` badge on row 2 directly under the timestamp (dimmed for muted chats) so unread conversations stand out cleanly in the list.
 
 ## [0.9.4] - 2026-11-30
 

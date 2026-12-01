@@ -917,3 +917,63 @@ fn floating_overlay_dims_body_backdrop_while_keeping_navbar_rule_modal_and_foote
         assert_eq!(buf_a[(x, 5)].fg, ratatui::style::Color::DarkGray);
     }
 }
+
+#[test]
+fn unread_conversation_rows_highlight_dot_and_row2_badge_while_muted_stays_dim() {
+    let mut st = chat_state(NetworkStatus::Online, true, false, Theme::Session);
+    if let Some(ws) = st.workspace_mut() {
+        ws.wall_epoch_ms = 1_795_876_500_000;
+        let mut bob = Conversation::basic(format!("05{}", "cc".repeat(32)), "Bob".into(), false);
+        bob.unread_count = 3;
+        bob.preview_override = "Check this out".into();
+        bob.last_activity_ms = ws.wall_epoch_ms;
+        let mut muted =
+            Conversation::basic(format!("05{}", "dd".repeat(32)), "Muted".into(), false);
+        muted.muted = true;
+        muted.unread_count = 9;
+        muted.preview_override = "Quiet update".into();
+        muted.last_activity_ms = ws.wall_epoch_ms;
+        ws.conversations.push(bob);
+        ws.conversations.push(muted);
+        ws.list_cursor = 2; // select Ada so Bob is unselected and shows the left `●` dot
+    }
+
+    let backend = TestBackend::new(100, 24);
+    let Ok(mut term) = Terminal::new(backend) else {
+        panic!("term");
+    };
+    assert!(term.draw(|f| render(&st, "0.9.4", f)).is_ok());
+    let buf = term.backend().buffer();
+    let p = sc_ui::theme::palette(Theme::Session);
+    let rows: Vec<String> = (0..24u16)
+        .map(|y| (0..100u16).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+
+    let Some(bob_y) = rows.iter().position(|r| r.contains("● Bob")) else {
+        panic!(
+            "unmuted unread Bob should show left dot: {}",
+            rows.join("\n")
+        );
+    };
+    assert!(!rows[bob_y].contains("(3)"));
+    let dot_x = rows[bob_y].chars().position(|c| c == '●').unwrap_or(0) as u16;
+    assert_eq!(buf[(dot_x, bob_y as u16)].fg, p.accent_green);
+
+    let bob_row2 = &rows[bob_y + 1];
+    let Some(badge_byte) = bob_row2.find("(3)") else {
+        panic!("Bob row 2 should show (3) badge: {bob_row2}");
+    };
+    let badge_x = bob_row2[..badge_byte].chars().count() as u16;
+    assert_eq!(buf[(badge_x, (bob_y + 1) as u16)].fg, p.accent_green);
+
+    let Some(muted_y) = rows.iter().position(|r| r.contains("Muted")) else {
+        panic!("Muted row should render");
+    };
+    assert!(!rows[muted_y].contains("● Muted"));
+    let muted_row2 = &rows[muted_y + 1];
+    let Some(mbadge_byte) = muted_row2.find("(9)") else {
+        panic!("Muted row 2 should show dimmed (9) badge: {muted_row2}");
+    };
+    let mbadge_x = muted_row2[..mbadge_byte].chars().count() as u16;
+    assert_eq!(buf[(mbadge_x, (muted_y + 1) as u16)].fg, p.muted_ink);
+}
