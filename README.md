@@ -42,22 +42,24 @@ your terminal.
 
 ### Arch Linux & Omarchy (Recommended)
 
-Once `session-cli-bin` is published on the AUR:
+Download `session-cli-bin-<version>-1-x86_64.pkg.tar.zst` and `SHA256SUMS.txt`
+from [GitHub Releases](https://github.com/z1d0v/session-cli/releases/latest)
+and install with `pacman`:
 
 ```bash
-# Omarchy
-omarchy pkg aur add session-cli-bin
-
-# Arch Linux (yay / paru)
-yay -S session-cli-bin
+sha256sum -c SHA256SUMS.txt --ignore-missing
+sudo pacman -U session-cli-bin-*-x86_64.pkg.tar.zst
 ```
 
-Or build the package locally right now from [packaging/aur-bin/](packaging/aur-bin/)
-(prebuilt release tarball) or [packaging/aur/](packaging/aur/) (from source):
+Or build locally from [packaging/aur-bin/](packaging/aur-bin/) (prebuilt
+release tarball) or [packaging/aur/](packaging/aur/) (from source):
 
 ```bash
 cd packaging/aur-bin && makepkg -si
 ```
+
+Once `session-cli-bin` is published on the AUR, you can also install via
+`omarchy pkg aur add session-cli-bin` or `yay -S session-cli-bin`.
 
 ### Prebuilt Linux Binary (`x86_64`)
 
