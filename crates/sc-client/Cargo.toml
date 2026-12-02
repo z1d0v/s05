@@ -20,4 +20,4 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-sc-store = { path = "../sc-store", version = "0.9.5" }
+sc-store = { path = "../sc-store", version = "0.9.6" }

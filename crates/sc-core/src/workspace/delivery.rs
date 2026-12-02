@@ -176,6 +176,7 @@ impl WorkspaceState {
 
     pub fn on_helper_disconnected(&mut self) {
         self.network = NetworkStatus::Offline;
+        self.syncing = false;
         for chat in &mut self.conversations {
             for msg in &mut chat.messages {
                 if msg.mine && msg.status == Some(SendStatus::Sending) {

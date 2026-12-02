@@ -979,15 +979,31 @@ fn unread_conversation_rows_highlight_dot_and_row2_badge_while_muted_stays_dim()
 }
 
 #[test]
-fn header_shows_online_https_when_fallback_active() {
-    let st = chat_state(NetworkStatus::OnlineHttps, false, false, Theme::Session);
+fn header_shows_online_https_and_retrieving_notice_when_syncing() {
+    let mut st = chat_state(NetworkStatus::OnlineHttps, false, false, Theme::Session);
+    if let Some(ws) = st.workspace_mut() {
+        ws.syncing = true;
+    }
     let out = draw_lines(&st, 100, 24).join("\n");
     assert!(
         out.contains("● Online (HTTPS)"),
         "expected HTTPS fallback indicator in header:\n{out}"
     );
     assert!(
+        out.contains("Retrieving messages…"),
+        "expected retrieving notice in header while syncing:\n{out}"
+    );
+    assert!(
         !out.contains("Offline"),
         "HTTPS fallback should render as online:\n{out}"
+    );
+
+    if let Some(ws) = st.workspace_mut() {
+        ws.syncing = false;
+    }
+    let settled = draw_lines(&st, 100, 24).join("\n");
+    assert!(
+        !settled.contains("Retrieving messages…"),
+        "retrieving notice should clear once catch-up completes:\n{settled}"
     );
 }

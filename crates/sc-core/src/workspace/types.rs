@@ -274,6 +274,7 @@ impl Conversation {
 pub struct WorkspaceState {
     pub account: AccountInfo,
     pub network: NetworkStatus,
+    pub syncing: bool,
     pub conversations: Vec<Conversation>,
     pub list_filter: ListFilter,
     pub active_chat: Option<usize>,
@@ -283,9 +284,7 @@ pub struct WorkspaceState {
     pub viewport_cols: u16,
     pub viewport_height: u16,
     pub composing: bool,
-    /// When `Some(idx)`, message selection mode (`x`) highlights visible message `idx`.
     pub selected_message: Option<usize>,
-    /// Quoted reply target `(library_id, preview_text)` attached to the next outgoing message.
     pub reply_to: Option<(i64, String)>,
     pub search: Option<SearchState>,
     /// Pending message jump `(chat_id, library_id)` resolved once chat history loads.
@@ -312,12 +311,12 @@ pub struct WorkspaceState {
     pub initial_chat_pending: bool,
     pub next_local_seq: u64,
 }
-
 impl WorkspaceState {
     pub fn new(account: AccountInfo) -> Self {
         Self {
             account,
             network: NetworkStatus::Offline,
+            syncing: false,
             conversations: Vec::new(),
             list_filter: ListFilter::Active,
             active_chat: None,

@@ -216,11 +216,16 @@ pub fn apply_helper_event(
         HelperEvent::Swarm {
             reached,
             https_fallback,
+            syncing,
         } => {
+            let mut trigger_refresh = false;
             if let Some(ws) = state.workspace_mut() {
-                ws.apply_swarm_transport(reached, https_fallback);
+                let was_offline = ws.network == sc_core::workspace::NetworkStatus::Offline;
+                let was_syncing = ws.syncing;
+                ws.apply_swarm_transport(reached, https_fallback, syncing);
+                trigger_refresh = reached && (was_offline || (was_syncing && !syncing));
             }
-            if reached {
+            if trigger_refresh {
                 HelperSignal::SwarmReached
             } else {
                 HelperSignal::None

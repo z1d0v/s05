@@ -88,11 +88,13 @@ pub(crate) fn build_header_lines(
         (None, None) => None,
     };
 
+    let syncing_summary = ws.syncing.then(|| "Retrieving messages…".to_string());
     let notice_clean = state
         .notice
         .as_deref()
         .map(|raw| sc_core::app::normalize_notice(&sanitize_display(raw)))
         .filter(|s| !s.is_empty())
+        .or(syncing_summary)
         .or(inbox_summary);
 
     let mut notice_budget = right_edge.saturating_sub(title_w + gap + 2);

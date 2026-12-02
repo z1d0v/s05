@@ -1,15 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.6] - 2026-12-02
 
 ### Added
 
-- **Automatic HTTPS/TCP fallback transport:** when outbound UDP/QUIC is blocked (e.g. corporate/hotel Wi-Fi), `session-client` automatically falls back to HTTPS over TCP (`https_port`, preferring standard port `22021`) so messages, ONS lookups, and attachments continue working just like Session Desktop, and resets back to QUIC on wake or network switch.
+- **Automatic HTTPS fallback:** automatically switches to HTTPS over TCP when outbound UDP/QUIC is blocked (e.g. corporate or hotel Wi-Fi), and returns to QUIC on wake or network switch.
 
 ### Fixed
 
-- **Live connection status indicator:** wired `libsession`'s live `ConnectionStatus` and transport mode into the TUI header (`● Online`, `● Online (HTTPS)`, `○ Offline`) instead of sticking on `● Online` after initial startup.
-- **Linux sleep/wake and network-change recovery:** detects system suspend/resume (wall-vs-monotonic clock drift) and Linux default-route changes (`/proc/net/route`) to cleanly reset stale pre-sleep QUIC connections and resync clocks immediately.
+- **Live connection status & catch-up notice:** updates the header live (`● Online`, `● Online (HTTPS)`, `○ Offline`) as soon as the network connects, triggers an immediate reconnect retrieve, and shows a non-blocking `Retrieving messages…` notice until catch-up completes.
+- **Linux sleep/wake and network-switch recovery:** automatically resets stale connections and resyncs clocks after waking from suspend or switching networks.
 
 ## [0.9.5] - 2026-12-01
 
@@ -77,6 +77,7 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.6]: https://github.com/z1d0v/session-cli/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/z1d0v/session-cli/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/session-cli/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/z1d0v/session-cli/compare/v0.9.2...v0.9.3

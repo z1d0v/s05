@@ -200,7 +200,7 @@ session-cli [--store /abs/path] devices [--password-stdin | --password-file PATH
       "id": "...",
       "type": "c",
       "description": "workstation",
-      "version": "0.9.5",
+      "version": "0.9.6",
       "current": true,
       "state": "registered",
       "timestamp": 1730000000

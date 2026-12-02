@@ -36,6 +36,7 @@ pub enum HelperEvent {
     Swarm {
         reached: bool,
         https_fallback: bool,
+        syncing: bool,
     },
     Profile {
         id: Option<String>,
@@ -228,6 +229,7 @@ impl HelperEvent {
             "swarm" => Self::Swarm {
                 reached: bool_field(&map, "reached"),
                 https_fallback: str_field(&map, "transport") == "https",
+                syncing: bool_field(&map, "syncing"),
             },
             "profile" => Self::Profile {
                 id: opt_str_field(&map, "id"),
@@ -459,10 +461,11 @@ mod tests {
             _ => HelperEvent::Bye,
         };
         assert_eq!(
-            parse(json!({"e": "swarm", "reached": true, "transport": "https"})),
+            parse(json!({"e": "swarm", "reached": true, "transport": "https", "syncing": true})),
             HelperEvent::Swarm {
                 reached: true,
                 https_fallback: true,
+                syncing: true,
             }
         );
         assert_eq!(
@@ -470,6 +473,7 @@ mod tests {
             HelperEvent::Swarm {
                 reached: true,
                 https_fallback: false,
+                syncing: false,
             }
         );
         assert_eq!(
@@ -477,6 +481,7 @@ mod tests {
             HelperEvent::Swarm {
                 reached: false,
                 https_fallback: false,
+                syncing: false,
             }
         );
     }

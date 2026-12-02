@@ -1422,12 +1422,12 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     client.core.set_retrieve_interval(5s);
     client.core.call_get([] {});
     apply_saved_display_name(client);
-    // Publish our client metadata (Session_CLI v0.9.5 + host description) for Protocol v2 Device Groups.
+    // Publish our client metadata (Session_CLI v0.9.6 + host description) for Protocol v2 Device Groups.
     try {
         auto [self_dev, _registered] = client.core.devices.device_info(session::await);
         auto updated = self_dev;
         updated.type = session::core::device::Type::Session_CLI;
-        updated.version = {0, 9, 5};
+        updated.version = {0, 9, 6};
         char host_buf[128] = {};
         if (::gethostname(host_buf, sizeof(host_buf) - 1) == 0 && host_buf[0] != '\0') {
             updated.description = truncate_utf8(single_line(std::string{host_buf}), 64);
@@ -1547,6 +1547,10 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     });
     std::optional<bool> last_emitted_reached;
     std::optional<bool> last_emitted_https;
+    std::optional<bool> last_emitted_syncing;
+    bool waiting_catchup = false;
+    uint64_t catchup_baseline = 0;
+    std::optional<std::chrono::steady_clock::time_point> catchup_started_at;
     std::optional<std::chrono::steady_clock::time_point> offline_since;
     auto last_sys_tick = std::chrono::system_clock::now();
     auto last_steady_tick = std::chrono::steady_clock::now();
@@ -1737,7 +1741,12 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
                 bool reached = false;
                 try {
                     reached = client.core.call_get([&client] {
-                        return client.core.swarm_node().has_value();
+                        if (client.core.swarm_node().has_value()) {
+                            return true;
+                        }
+                        auto* net = client.core.network();
+                        return net != nullptr &&
+                                net->get_status() == session::network::ConnectionStatus::connected;
                     });
                 } catch (...) {
                     reached = false;
@@ -1932,61 +1941,96 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
                 } catch (...) {
                 }
                 emit_frame({{"e", "debug"}, {"line", std::string{"network reset after "} + (reset_reason ? reset_reason : "change")}});
+                waiting_catchup = false;
+                catchup_started_at.reset();
                 if (last_emitted_reached == true) {
                     last_emitted_reached = false;
                     last_emitted_https = false;
+                    last_emitted_syncing = false;
                     offline_since.reset();
-                    emit_frame({{"e", "swarm"}, {"reached", false}, {"transport", "quic"}});
+                    emit_frame({{"e", "swarm"}, {"reached", false}, {"transport", "quic"}, {"syncing", false}});
                 }
             }
 
-            bool has_swarm = false;
             bool net_connected = false;
             bool https_fallback = false;
+            bool retrieving = false;
+            uint64_t completed_retrieves = 0;
             try {
                 client.core.call_get([&] {
-                    has_swarm = client.core.swarm_node().has_value();
                     if (auto* net = client.core.network()) {
                         net_connected =
                                 net->get_status() == session::network::ConnectionStatus::connected;
                         https_fallback = net->is_https_fallback();
                     }
+                    retrieving = client.core.is_retrieving();
+                    completed_retrieves = client.core.completed_retrieves();
                 });
             } catch (...) {
             }
 
-            const bool online_now = has_swarm && net_connected;
+            const bool online_now = net_connected;
             if (online_now) {
                 offline_since.reset();
-                if (!swarm_ready.exchange(true)) {
-                    swarm_ready_ms.store(steady_ms());
+                const bool newly_online = (last_emitted_reached != true);
+                if (newly_online) {
+                    if (!swarm_ready.exchange(true)) {
+                        swarm_ready_ms.store(steady_ms());
+                    }
+                    if (completed_retrieves == 0 || last_emitted_reached == false) {
+                        waiting_catchup = true;
+                        catchup_baseline = completed_retrieves;
+                        catchup_started_at = now_steady;
+                        try {
+                            client.core.retrieve_now();
+                        } catch (...) {
+                        }
+                    }
                 }
-                if (last_emitted_reached != true || last_emitted_https != https_fallback) {
-                    const bool newly_online = (last_emitted_reached != true);
+                if (waiting_catchup) {
+                    const bool done_retrieve = completed_retrieves > catchup_baseline;
+                    const bool gave_up = !retrieving && catchup_started_at &&
+                            (now_steady - *catchup_started_at >= 2s);
+                    if (done_retrieve || gave_up) {
+                        waiting_catchup = false;
+                        catchup_started_at.reset();
+                    }
+                }
+                const bool syncing_now = waiting_catchup;
+                if (last_emitted_reached != true || last_emitted_https != https_fallback ||
+                        last_emitted_syncing != syncing_now) {
                     last_emitted_reached = true;
                     last_emitted_https = https_fallback;
+                    last_emitted_syncing = syncing_now;
                     emit_frame({
                             {"e", "swarm"},
                             {"reached", true},
                             {"transport", https_fallback ? "https" : "quic"},
+                            {"syncing", syncing_now},
                     });
                     if (newly_online) {
                         emit_profile();
                         resume_sync_copies(client);
                     }
                 }
-            } else if (last_emitted_reached == true) {
-                if (!offline_since) {
-                    offline_since = now_steady;
-                } else if (now_steady - *offline_since >= 4s) {
-                    last_emitted_reached = false;
-                    last_emitted_https = false;
-                    offline_since.reset();
-                    emit_frame({
-                            {"e", "swarm"},
-                            {"reached", false},
-                            {"transport", https_fallback ? "https" : "quic"},
-                    });
+            } else {
+                waiting_catchup = false;
+                catchup_started_at.reset();
+                if (last_emitted_reached == true) {
+                    if (!offline_since) {
+                        offline_since = now_steady;
+                    } else if (now_steady - *offline_since >= 4s) {
+                        last_emitted_reached = false;
+                        last_emitted_https = false;
+                        last_emitted_syncing = false;
+                        offline_since.reset();
+                        emit_frame({
+                                {"e", "swarm"},
+                                {"reached", false},
+                                {"transport", https_fallback ? "https" : "quic"},
+                                {"syncing", false},
+                        });
+                    }
                 }
             }
         }
