@@ -3,8 +3,17 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
 
-A terminal client for [Session](https://getsession.org), with a full-screen TUI
-and a scriptable JSON CLI. Private messaging without leaving your terminal.
+An **unofficial** terminal client for [Session](https://getsession.org), with a
+full-screen TUI and a scriptable JSON CLI. Private messaging without leaving
+your terminal.
+
+> **Unofficial & Auditable:** `session-cli` is a community project, not
+> affiliated with or endorsed by the Session Technology Foundation. All network
+> traffic uses official [`libsession`](https://github.com/session-foundation/libsession)
+> pinned to an exact commit with small, readable patches in
+> [`native/patches/`](native/patches/), and release binaries are built in GitHub
+> Actions with build provenance attestations. While at `v0.9.x`, consider trying
+> a fresh or secondary account first.
 
 ![session-cli terminal interface](assets/screenshot.png)
 
@@ -31,16 +40,35 @@ and a scriptable JSON CLI. Private messaging without leaving your terminal.
 
 ## Install
 
-### Arch Linux & Omarchy
+### Arch Linux & Omarchy (Recommended)
 
-Build and install the Arch package locally from [packaging/aur/](packaging/aur/):
+Once `session-cli-bin` is published on the AUR:
 
 ```bash
-cd packaging/aur && makepkg -si
+# Omarchy
+omarchy pkg aur add session-cli-bin
+
+# Arch Linux (yay / paru)
+yay -S session-cli-bin
 ```
 
-Once published to the AUR, it can also be installed with `yay -S session-cli`
-(or `omarchy-pkg-aur-add session-cli` on Omarchy).
+Or build the package locally right now from [packaging/aur-bin/](packaging/aur-bin/)
+(prebuilt release tarball) or [packaging/aur/](packaging/aur/) (from source):
+
+```bash
+cd packaging/aur-bin && makepkg -si
+```
+
+### Prebuilt Linux Binary (`x86_64`)
+
+Download `session-cli-v<version>-x86_64-linux.tar.gz` and `SHA256SUMS.txt` from
+[GitHub Releases](https://github.com/z1d0v/session-cli/releases/latest):
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf session-cli-v*-x86_64-linux.tar.gz
+cd session-cli-* && ./install.sh          # installs to ~/.local (or --prefix /usr/local)
+```
 
 ### From Source
 

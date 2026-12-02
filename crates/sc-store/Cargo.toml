@@ -11,6 +11,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
 [dependencies]
 aes.workspace = true
 argon2.workspace = true

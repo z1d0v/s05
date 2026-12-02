@@ -1,0 +1,32 @@
+# Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
+pkgname=session-cli-bin
+_pkgname=session-cli
+pkgver=0.9.6
+pkgrel=1
+pkgdesc="Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)"
+arch=('x86_64')
+url="https://github.com/z1d0v/session-cli"
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'openssl')
+optdepends=(
+  'ffmpeg: record and send voice notes'
+  'libnotify: desktop notifications via notify-send'
+  'wl-clipboard: Wayland clipboard integration'
+  'xclip: X11 clipboard integration'
+)
+provides=("${_pkgname}")
+conflicts=("${_pkgname}")
+options=('!debug')
+source=("${_pkgname}-v${pkgver}-x86_64-linux.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-x86_64-linux.tar.gz")
+sha256sums=('c99094bd603682e6f3a44a9a069a90187540b26035c9e803071eb214db541c07')
+
+package() {
+  cd "${srcdir}/${_pkgname}-${pkgver}"
+  install -Dm755 "bin/session-cli" "${pkgdir}/usr/bin/session-cli"
+  install -Dm755 "lib/session-cli/session-client" "${pkgdir}/usr/lib/session-cli/session-client"
+  install -Dm644 "share/icons/hicolor/scalable/apps/session-cli.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/session-cli.svg"
+  install -Dm644 "share/applications/session-cli.desktop" "${pkgdir}/usr/share/applications/session-cli.desktop"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "NOTICE" "${pkgdir}/usr/share/doc/${pkgname}/NOTICE"
+  install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
