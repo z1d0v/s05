@@ -1,13 +1,13 @@
 # Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
 pkgname=session-cli-bin
 _pkgname=session-cli
-pkgver=0.9.6
+pkgver=0.9.7
 pkgrel=1
 pkgdesc="Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)"
 arch=('x86_64')
 url="https://github.com/z1d0v/session-cli"
 license=('GPL-3.0-or-later')
-depends=('gcc-libs' 'glibc' 'openssl')
+depends=('gcc-libs' 'glibc')
 optdepends=(
   'ffmpeg: record and send voice notes'
   'libnotify: desktop notifications via notify-send'
@@ -18,7 +18,7 @@ provides=("${_pkgname}")
 conflicts=("${_pkgname}")
 options=('!debug')
 source=("${_pkgname}-v${pkgver}-x86_64-linux.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-x86_64-linux.tar.gz")
-sha256sums=('c99094bd603682e6f3a44a9a069a90187540b26035c9e803071eb214db541c07')
+sha256sums=('795bac87019c8ad24cf391a21c6e7f59a5a6b71327df9df26f705f8f799d640d')
 
 package() {
   cd "${srcdir}/${_pkgname}-${pkgver}"

@@ -1,13 +1,12 @@
 pkgbase = session-cli-bin
 	pkgdesc = Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)
-	pkgver = 0.9.6
+	pkgver = 0.9.7
 	pkgrel = 1
 	url = https://github.com/z1d0v/session-cli
 	arch = x86_64
 	license = GPL-3.0-or-later
 	depends = gcc-libs
 	depends = glibc
-	depends = openssl
 	optdepends = ffmpeg: record and send voice notes
 	optdepends = libnotify: desktop notifications via notify-send
 	optdepends = wl-clipboard: Wayland clipboard integration
@@ -15,7 +14,7 @@ pkgbase = session-cli-bin
 	provides = session-cli
 	conflicts = session-cli
 	options = !debug
-	source = session-cli-v0.9.6-x86_64-linux.tar.gz::https://github.com/z1d0v/session-cli/releases/download/v0.9.6/session-cli-v0.9.6-x86_64-linux.tar.gz
-	sha256sums = c99094bd603682e6f3a44a9a069a90187540b26035c9e803071eb214db541c07
+	source = session-cli-v0.9.7-x86_64-linux.tar.gz::https://github.com/z1d0v/session-cli/releases/download/v0.9.7/session-cli-v0.9.7-x86_64-linux.tar.gz
+	sha256sums = 795bac87019c8ad24cf391a21c6e7f59a5a6b71327df9df26f705f8f799d640d
 
 pkgname = session-cli-bin
