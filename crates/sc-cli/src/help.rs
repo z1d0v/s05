@@ -345,7 +345,7 @@ Output (JSON)
         "id": "...",
         "type": "c",
         "description": "workstation",
-        "version": "0.9.6",
+        "version": "0.9.7",
         "current": true,
         "state": "active",
         "timestamp": 1730000000

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.7] - 2026-12-02
+
+### Added
+
+- **Portable CI-built Linux releases:** automated GitHub Actions release pipeline producing `x86_64` binary tarballs with bundled `install.sh`, `SHA256SUMS.txt`, and GitHub build provenance attestations.
+- **OpenSSL-independent release binaries (`vendored-openssl`):** links SQLCipher's crypto statically for release builds so prebuilt binaries run cleanly across Ubuntu, Debian, Fedora, Arch, and Omarchy regardless of system OpenSSL version (`libcrypto.so.3` vs `libcrypto.so.4`).
+- **AUR-ready `session-cli-bin` package:** added `packaging/aur-bin/` (`PKGBUILD` + `.SRCINFO`) and updated installation docs for `omarchy pkg aur add session-cli-bin` and `yay -S session-cli-bin`.
+
 ## [0.9.6] - 2026-12-02
 
 ### Added
@@ -77,6 +85,7 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.7]: https://github.com/z1d0v/session-cli/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/z1d0v/session-cli/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/z1d0v/session-cli/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/session-cli/compare/v0.9.3...v0.9.4

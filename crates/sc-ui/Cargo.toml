@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 crc32fast.workspace = true
 ratatui.workspace = true
-sc-core = { version = "0.9.6", path = "../sc-core" }
+sc-core = { version = "0.9.7", path = "../sc-core" }
 unicode-width.workspace = true
 
 [dev-dependencies]

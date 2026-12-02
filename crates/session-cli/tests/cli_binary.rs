@@ -72,7 +72,7 @@ fn binary_version_matches_spec_byte_for_byte() {
     assert!(out.stderr.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "session-cli v0.9.6, unofficial Session CLI client, developed by z1d0v\n"
+        "session-cli v0.9.7, unofficial Session CLI client, developed by z1d0v\n"
     );
 }
 
@@ -87,7 +87,7 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
         };
         assert!(help.status.success());
         let text = String::from_utf8_lossy(&help.stdout);
-        assert!(text.contains("session-cli v0.9.6"));
+        assert!(text.contains("session-cli v0.9.7"));
         assert!(text.contains("Unofficial CLI client for the Session network, developed by z1d0v."));
         assert!(!text.contains("Interactive Keys"));
         assert!(text.contains("--mode"));
