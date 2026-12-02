@@ -76,7 +76,7 @@ pub(super) fn render_composer(
         vec![Line::from(Span::styled("> ", prompt_style))]
     } else {
         let hint = match ws.network {
-            NetworkStatus::Online => ONLINE_HINT,
+            NetworkStatus::Online | NetworkStatus::OnlineHttps => ONLINE_HINT,
             NetworkStatus::Offline => offline_composer_hint(total_width, interior_w),
         };
         vec![Line::from(vec![

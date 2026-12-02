@@ -36,6 +36,7 @@ pub(crate) fn build_header_lines(
 ) -> (Vec<Line<'static>>, u16) {
     let (dot, status, is_online) = match ws.network {
         NetworkStatus::Online => ("● ", "Online", true),
+        NetworkStatus::OnlineHttps => ("● ", "Online (HTTPS)", true),
         NetworkStatus::Offline => ("○ ", "Offline", false),
     };
     let status_w = dot.width() + status.width();

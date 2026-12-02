@@ -977,3 +977,17 @@ fn unread_conversation_rows_highlight_dot_and_row2_badge_while_muted_stays_dim()
     let mbadge_x = muted_row2[..mbadge_byte].chars().count() as u16;
     assert_eq!(buf[(mbadge_x, (muted_y + 1) as u16)].fg, p.muted_ink);
 }
+
+#[test]
+fn header_shows_online_https_when_fallback_active() {
+    let st = chat_state(NetworkStatus::OnlineHttps, false, false, Theme::Session);
+    let out = draw_lines(&st, 100, 24).join("\n");
+    assert!(
+        out.contains("● Online (HTTPS)"),
+        "expected HTTPS fallback indicator in header:\n{out}"
+    );
+    assert!(
+        !out.contains("Offline"),
+        "HTTPS fallback should render as online:\n{out}"
+    );
+}

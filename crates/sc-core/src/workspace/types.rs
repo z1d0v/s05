@@ -18,8 +18,8 @@ pub enum NetworkStatus {
     #[default]
     Offline,
     Online,
+    OnlineHttps,
 }
-
 /// Delivery state for an outgoing message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendStatus {

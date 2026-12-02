@@ -213,9 +213,12 @@ pub fn apply_helper_event(
                 HelperSignal::Ready
             }
         }
-        HelperEvent::Swarm { reached } => {
+        HelperEvent::Swarm {
+            reached,
+            https_fallback,
+        } => {
             if let Some(ws) = state.workspace_mut() {
-                ws.apply_swarm_status(reached);
+                ws.apply_swarm_transport(reached, https_fallback);
             }
             if reached {
                 HelperSignal::SwarmReached

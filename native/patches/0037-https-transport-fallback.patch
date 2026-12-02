@@ -1,0 +1,1260 @@
+diff --git i/include/session/network/session_network.hpp w/include/session/network/session_network.hpp
+index 0767330..1428937 100644
+--- i/include/session/network/session_network.hpp
++++ w/include/session/network/session_network.hpp
+@@ -137,6 +137,7 @@ class Network {
+     void clear_cache();
+ 
+     ConnectionStatus get_status();
++    bool is_https_fallback() const;
+     /// The route traffic to `node` is taking right now, for showing a user where it goes.  A
+     /// snapshot rather than a commitment; see IRouter::get_path_to.
+     std::optional<PathInfo> get_path_to(const service_node& node);
+diff --git i/include/session/network/transport/network_transport.hpp w/include/session/network/transport/network_transport.hpp
+index 3ec9cd9..249faf9 100644
+--- i/include/session/network/transport/network_transport.hpp
++++ w/include/session/network/transport/network_transport.hpp
+@@ -51,6 +51,7 @@ class ITransport {
+     virtual void close_connections() = 0;
+ 
+     virtual ConnectionStatus get_status() const = 0;
++    virtual bool is_https_fallback() const { return false; }
+     virtual void set_node_failure_reporter(node_failure_reporter_t) {}
+     virtual void verify_connectivity(
+             service_node node,
+diff --git i/include/session/network/transport/quic_transport.hpp w/include/session/network/transport/quic_transport.hpp
+index 05b8bae..1976a5b 100644
+--- i/include/session/network/transport/quic_transport.hpp
++++ w/include/session/network/transport/quic_transport.hpp
+@@ -1,12 +1,15 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <chrono>
+ #include <functional>
++#include <memory>
+ #include <optional>
+ #include <oxen/quic/connection_ids.hpp>
+ #include <oxen/quic/loop.hpp>
+ #include <set>
+ #include <string>
++#include <unordered_set>
+ #include <vector>
+ 
+ #include "session/network/key_types.hpp"
+@@ -58,6 +61,7 @@ class QuicTransport : public ITransport {
+     void close_connections() override;
+ 
+     ConnectionStatus get_status() const override { return _status.load(); };
++    bool is_https_fallback() const override { return _https_fallback.load(); };
+     void set_node_failure_reporter(node_failure_reporter_t reporter) override;
+     void verify_connectivity(
+             service_node node,
+@@ -91,6 +95,14 @@ class QuicTransport : public ITransport {
+     std::vector<ed25519_pubkey> _unconfirmed_handshake_timeouts;
+     bool _local_outage_detected = false;
+ 
++    // Automatic HTTPS-over-TCP fallback engaged when UDP/QUIC handshakes are blocked on the local
++    // network (detected via OUTAGE_DETECTION_THRESHOLD consecutive timeouts with zero active QUIC
++    // connections).  Reset on resume() so returning to a UDP-friendly network restores QUIC.
++    struct HttpsFallbackPool;
++    std::atomic<bool> _https_fallback{false};
++    std::unordered_set<std::string> _https_verified_nodes;
++    std::unique_ptr<HttpsFallbackPool> _https_pool;
++
+     /// This transport's own jobs, rather than the loop's shared queue, so that ~QuicTransport can
+     /// take them away from the loop before anything is torn down: `stop()` waits out whatever is
+     /// running and cancels the rest.  That is what lets the jobs capture `this` bare.
+@@ -101,10 +113,18 @@ class QuicTransport : public ITransport {
+     void _recreate_endpoint();
+     void _close_connections();
+     void _reset_outage_tracking();
++    void _enable_https_fallback();
+     void _on_connection_established(const ed25519_pubkey& pubkey);
+     void _handle_handshake_timeout(const ed25519_pubkey& pubkey);
+     void _update_status(ConnectionStatus new_status);
+     void _send_request_internal(Request request, network_response_callback_t callback);
++    void _verify_connectivity_https(
++            service_node node,
++            std::chrono::milliseconds timeout,
++            const std::string& request_id,
++            std::function<void(bool success, std::optional<uint64_t> error_code)> callback);
++    void _send_request_https(
++            service_node node, Request request, network_response_callback_t callback);
+     void _establish_connection(
+             const oxen::quic::RemoteAddress& address,
+             const std::string& initiating_req_id,
+diff --git i/src/CMakeLists.txt w/src/CMakeLists.txt
+index 35e9720..cb99891 100644
+--- i/src/CMakeLists.txt
++++ w/src/CMakeLists.txt
+@@ -215,6 +215,7 @@ target_link_libraries(network
+     PRIVATE
+     session-router::core
+     sessiondep::libsodium
++    sessiondep::gnutls
+     sessiondep::nettle
+     date::date
+     sessiondep::libevent_core
+diff --git i/src/network/routing/onion_request_router.cpp w/src/network/routing/onion_request_router.cpp
+index f3ec821..c016a09 100644
+--- i/src/network/routing/onion_request_router.cpp
++++ w/src/network/routing/onion_request_router.cpp
+@@ -1254,10 +1254,29 @@ void OnionRequestRouter::_build_path(
+     // Get enough nodes for the path (use the specified edge-node if provided)
+     const size_t nodes_needed =
+             (specific_edge_node.has_value() ? _config.path_length - 1 : _config.path_length);
++    const bool prefer_standard_https_edge = [&] {
++        if (specific_edge_node.has_value())
++            return false;
++        auto transport = _transport.lock();
++        return transport && transport->is_https_fallback();
++    }();
++    const size_t fetch_count =
++            (prefer_standard_https_edge ? std::max<size_t>(nodes_needed, 12) : nodes_needed);
+     auto path_nodes =
+             (allow_struck_fallback
+-                     ? snode_pool->get_unused_nodes_with_fallback(nodes_needed, nodes_to_exclude)
+-                     : snode_pool->get_unused_nodes(nodes_needed, nodes_to_exclude));
++                     ? snode_pool->get_unused_nodes_with_fallback(fetch_count, nodes_to_exclude)
++                     : snode_pool->get_unused_nodes(fetch_count, nodes_to_exclude));
++
++    if (prefer_standard_https_edge && !path_nodes.empty()) {
++        auto std_port_it = std::find_if(
++                path_nodes.begin(), path_nodes.end(), [](const service_node& n) {
++                    return n.https_port == 22021;
++                });
++        if (std_port_it != path_nodes.end() && std_port_it != path_nodes.begin())
++            std::iter_swap(path_nodes.begin(), std_port_it);
++        if (path_nodes.size() > nodes_needed)
++            path_nodes.resize(nodes_needed);
++    }
+ 
+     if (specific_edge_node)
+         path_nodes.insert(path_nodes.begin(), *specific_edge_node);
+diff --git i/src/network/session_network.cpp w/src/network/session_network.cpp
+index 5c70355..e9074f1 100644
+--- i/src/network/session_network.cpp
++++ w/src/network/session_network.cpp
+@@ -451,6 +451,10 @@ ConnectionStatus Network::get_status() {
+     return _status.load();
+ }
+ 
++bool Network::is_https_fallback() const {
++    return _transport && _transport->is_https_fallback();
++}
++
+ std::optional<PathInfo> Network::get_path_to(const service_node& node) {
+     if (_router)
+         return _router->get_path_to(node);
+diff --git i/src/network/snode_pool.cpp w/src/network/snode_pool.cpp
+index caa2fd8..f28a16a 100644
+--- i/src/network/snode_pool.cpp
++++ w/src/network/snode_pool.cpp
+@@ -595,6 +595,19 @@ void SnodePool::_launch_next_refresh_request(
+             return;
+         }
+ 
++        // After repeated refresh failures (e.g. a firewall blocking UDP and non-22021 TCP ports),
++        // prefer cached nodes serving HTTPS on standard port 22021 while keeping all others as
++        // fallback candidates.
++        if (!refreshing_from_seed_nodes && _snode_cache_refresh_failure_count >= 2 &&
++            _refresh_candidate_nodes.back().https_port != 22021) {
++            auto it = std::find_if(
++                    _refresh_candidate_nodes.rbegin(),
++                    _refresh_candidate_nodes.rend(),
++                    [](const service_node& n) { return n.https_port == 22021; });
++            if (it != _refresh_candidate_nodes.rend())
++                std::iter_swap(std::prev(it.base()), std::prev(_refresh_candidate_nodes.end()));
++        }
++
+         auto target_node = _refresh_candidate_nodes.back();
+         _refresh_candidate_nodes.pop_back();
+         auto fetcher_to_use = (use_direct_fetcher ? _direct_fetcher : *_routed_fetcher);
+diff --git i/src/network/transport/quic_transport.cpp w/src/network/transport/quic_transport.cpp
+index 2e9d26c..cc13c7e 100644
+--- i/src/network/transport/quic_transport.cpp
++++ w/src/network/transport/quic_transport.cpp
+@@ -1,6 +1,14 @@
+ #include "session/network/transport/quic_transport.hpp"
+ 
+ #include <algorithm>
++#include <cctype>
++#include <cerrno>
++#include <chrono>
++#include <condition_variable>
++#include <cstring>
++#include <deque>
++#include <mutex>
++#include <nlohmann/json.hpp>
+ #include <oxen/log.hpp>
+ #include <oxen/log/format.hpp>
+ #include <oxen/quic/btstream.hpp>
+@@ -11,6 +19,17 @@
+ #include <oxen/quic/result.hpp>
+ #include <string>
+ #include <system_error>
++#include <thread>
++
++#ifndef _WIN32
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <gnutls/gnutls.h>
++#include <netinet/in.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#endif
+ 
+ #include "session/crypto/ed25519.hpp"
+ #include "session/network/session_network_types.hpp"
+@@ -49,17 +68,654 @@ namespace {
+         }
+         return false;  // Shouldn't happen
+     }
++
++    constexpr size_t HTTPS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
++    constexpr size_t HTTPS_WORKER_THREADS = 4;
++
++    struct HttpsResult {
++        bool transport_ok = false;
++        bool timed_out = false;
++        int16_t status_code = -1;
++        std::vector<std::pair<std::string, std::string>> headers;
++        std::string body;
++        std::string error;
++    };
++
++    std::string ascii_lower(std::string_view s) {
++        std::string out;
++        out.reserve(s.size());
++        for (unsigned char c : s)
++            out.push_back(static_cast<char>(std::tolower(c)));
++        return out;
++    }
++
++    std::string_view trim_ows(std::string_view s) {
++        while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r'))
++            s.remove_prefix(1);
++        while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r'))
++            s.remove_suffix(1);
++        return s;
++    }
++
++    // Decodes an HTTP/1.1 chunked body. Returns false if truncated/malformed.
++    bool decode_chunked_body(std::string_view raw, std::string& out) {
++        out.clear();
++        size_t pos = 0;
++        while (pos < raw.size()) {
++            auto line_end = raw.find("\r\n", pos);
++            if (line_end == std::string_view::npos)
++                return false;
++            auto size_str = raw.substr(pos, line_end - pos);
++            if (auto semi = size_str.find(';'); semi != std::string_view::npos)
++                size_str = size_str.substr(0, semi);
++            size_str = trim_ows(size_str);
++            if (size_str.empty())
++                return false;
++
++            size_t chunk_size = 0;
++            for (char c : size_str) {
++                chunk_size <<= 4;
++                if (c >= '0' && c <= '9')
++                    chunk_size |= static_cast<size_t>(c - '0');
++                else if (c >= 'a' && c <= 'f')
++                    chunk_size |= static_cast<size_t>(c - 'a' + 10);
++                else if (c >= 'A' && c <= 'F')
++                    chunk_size |= static_cast<size_t>(c - 'A' + 10);
++                else
++                    return false;
++                if (chunk_size > HTTPS_MAX_RESPONSE_BYTES)
++                    return false;
++            }
++            pos = line_end + 2;
++            if (chunk_size == 0)
++                return true;
++            if (pos + chunk_size + 2 > raw.size())
++                return false;
++            if (out.size() + chunk_size > HTTPS_MAX_RESPONSE_BYTES)
++                return false;
++            out.append(raw.data() + pos, chunk_size);
++            pos += chunk_size;
++            if (raw[pos] != '\r' || raw[pos + 1] != '\n')
++                return false;
++            pos += 2;
++        }
++        return false;
++    }
++
++    // Checks whether raw HTTP/1.1 wire bytes already contain a complete response.
++    bool http_response_complete(std::string_view raw) {
++        auto hdr_end = raw.find("\r\n\r\n");
++        if (hdr_end == std::string_view::npos)
++            return false;
++        auto headers = raw.substr(0, hdr_end);
++        auto body = raw.substr(hdr_end + 4);
++
++        size_t pos = 0;
++        std::optional<size_t> content_length;
++        bool chunked = false;
++        while (pos < headers.size()) {
++            auto nl = headers.find("\r\n", pos);
++            auto line = (nl == std::string_view::npos) ? headers.substr(pos)
++                                                       : headers.substr(pos, nl - pos);
++            pos = (nl == std::string_view::npos) ? headers.size() : nl + 2;
++            auto colon = line.find(':');
++            if (colon == std::string_view::npos)
++                continue;
++            auto name = ascii_lower(trim_ows(line.substr(0, colon)));
++            auto val = trim_ows(line.substr(colon + 1));
++            if (name == "content-length") {
++                size_t len = 0;
++                bool ok = !val.empty();
++                for (char c : val) {
++                    if (c < '0' || c > '9') {
++                        ok = false;
++                        break;
++                    }
++                    len = len * 10 + static_cast<size_t>(c - '0');
++                    if (len > HTTPS_MAX_RESPONSE_BYTES) {
++                        ok = false;
++                        break;
++                    }
++                }
++                if (ok)
++                    content_length = len;
++            } else if (name == "transfer-encoding") {
++                if (ascii_lower(val).find("chunked") != std::string::npos)
++                    chunked = true;
++            }
++        }
++
++        if (content_length)
++            return body.size() >= *content_length;
++        if (chunked) {
++            std::string decoded;
++            return decode_chunked_body(body, decoded);
++        }
++        return false;
++    }
++
++    HttpsResult parse_http_response(std::string_view raw) {
++        HttpsResult res;
++        auto hdr_end = raw.find("\r\n\r\n");
++        if (hdr_end == std::string_view::npos) {
++            res.error = "Malformed HTTP response: missing header terminator";
++            return res;
++        }
++        auto header_block = raw.substr(0, hdr_end);
++        auto body_raw = raw.substr(hdr_end + 4);
++
++        auto first_nl = header_block.find("\r\n");
++        auto status_line = (first_nl == std::string_view::npos)
++                                   ? header_block
++                                   : header_block.substr(0, first_nl);
++        auto sp1 = status_line.find(' ');
++        if (sp1 == std::string_view::npos || status_line.substr(0, 5) != "HTTP/") {
++            res.error = "Malformed HTTP status line";
++            return res;
++        }
++        auto code_view = trim_ows(status_line.substr(sp1 + 1));
++        if (auto sp2 = code_view.find(' '); sp2 != std::string_view::npos)
++            code_view = code_view.substr(0, sp2);
++        int code = 0;
++        if (code_view.size() != 3) {
++            res.error = "Invalid HTTP status code";
++            return res;
++        }
++        for (char c : code_view) {
++            if (c < '0' || c > '9') {
++                res.error = "Invalid HTTP status code";
++                return res;
++            }
++            code = code * 10 + (c - '0');
++        }
++
++        std::optional<size_t> content_length;
++        bool chunked = false;
++        size_t pos = (first_nl == std::string_view::npos) ? header_block.size() : first_nl + 2;
++        while (pos < header_block.size()) {
++            auto nl = header_block.find("\r\n", pos);
++            auto line = (nl == std::string_view::npos) ? header_block.substr(pos)
++                                                       : header_block.substr(pos, nl - pos);
++            pos = (nl == std::string_view::npos) ? header_block.size() : nl + 2;
++            auto colon = line.find(':');
++            if (colon == std::string_view::npos)
++                continue;
++            auto name = trim_ows(line.substr(0, colon));
++            auto val = trim_ows(line.substr(colon + 1));
++            res.headers.emplace_back(std::string{name}, std::string{val});
++            auto lower_name = ascii_lower(name);
++            if (lower_name == "content-length") {
++                size_t len = 0;
++                bool ok = !val.empty();
++                for (char c : val) {
++                    if (c < '0' || c > '9') {
++                        ok = false;
++                        break;
++                    }
++                    len = len * 10 + static_cast<size_t>(c - '0');
++                    if (len > HTTPS_MAX_RESPONSE_BYTES) {
++                        ok = false;
++                        break;
++                    }
++                }
++                if (ok)
++                    content_length = len;
++            } else if (lower_name == "transfer-encoding") {
++                if (ascii_lower(val).find("chunked") != std::string::npos)
++                    chunked = true;
++            }
++        }
++
++        if (chunked) {
++            if (!decode_chunked_body(body_raw, res.body)) {
++                res.error = "Truncated chunked HTTP response";
++                return res;
++            }
++        } else if (content_length) {
++            if (body_raw.size() < *content_length) {
++                res.error = "Truncated HTTP response body";
++                return res;
++            }
++            res.body.assign(body_raw.data(), *content_length);
++        } else {
++            res.body.assign(body_raw.data(), body_raw.size());
++        }
++
++        res.transport_ok = true;
++        res.status_code = static_cast<int16_t>(code);
++        return res;
++    }
++
++#ifndef _WIN32
++    int poll_with_deadline(
++            int fd,
++            short events,
++            std::chrono::steady_clock::time_point deadline,
++            const std::atomic<bool>& cancelled) {
++        for (;;) {
++            if (cancelled.load(std::memory_order_acquire))
++                return -2;
++            auto now = std::chrono::steady_clock::now();
++            if (now >= deadline)
++                return 0;
++            auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
++                                  .count();
++            int slice = static_cast<int>(std::min<int64_t>(rem_ms, 100));
++            if (slice < 1)
++                slice = 1;
++            pollfd pfd{};
++            pfd.fd = fd;
++            pfd.events = events;
++            int rv = ::poll(&pfd, 1, slice);
++            if (rv < 0) {
++                if (errno == EINTR)
++                    continue;
++                return -1;
++            }
++            if (rv > 0)
++                return rv;
++        }
++    }
++
++    HttpsResult perform_https_post(
++            const std::string& host,
++            uint16_t port,
++            const std::string& path,
++            const std::string& content_type,
++            const std::string& body,
++            std::chrono::milliseconds timeout,
++            gnutls_certificate_credentials_t cred,
++            const std::atomic<bool>& cancelled) {
++        HttpsResult result;
++        if (cancelled.load(std::memory_order_acquire)) {
++            result.error = "HTTPS request cancelled";
++            return result;
++        }
++        if (port == 0) {
++            result.error = "Invalid HTTPS port";
++            return result;
++        }
++
++        const auto deadline =
++                std::chrono::steady_clock::now() + std::max(timeout, std::chrono::milliseconds{500});
++
++        sockaddr_storage addr{};
++        socklen_t addr_len = 0;
++        int family = AF_INET;
++        auto* sin = reinterpret_cast<sockaddr_in*>(&addr);
++        if (::inet_pton(AF_INET, host.c_str(), &sin->sin_addr) == 1) {
++            sin->sin_family = AF_INET;
++            sin->sin_port = htons(port);
++            addr_len = sizeof(sockaddr_in);
++            family = AF_INET;
++        } else {
++            auto* sin6 = reinterpret_cast<sockaddr_in6*>(&addr);
++            if (::inet_pton(AF_INET6, host.c_str(), &sin6->sin6_addr) == 1) {
++                sin6->sin6_family = AF_INET6;
++                sin6->sin6_port = htons(port);
++                addr_len = sizeof(sockaddr_in6);
++                family = AF_INET6;
++            } else {
++                result.error = "Invalid IP address for HTTPS fallback";
++                return result;
++            }
++        }
++
++        int fd = ::socket(family, SOCK_STREAM, 0);
++        if (fd < 0) {
++            result.error = "Failed to open TCP socket";
++            return result;
++        }
++        struct FdGuard {
++            int fd;
++            ~FdGuard() {
++                if (fd >= 0)
++                    ::close(fd);
++            }
++        } fd_guard{fd};
++
++        int flags = ::fcntl(fd, F_GETFL, 0);
++        if (flags >= 0)
++            ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
++
++        int crv = ::connect(fd, reinterpret_cast<const sockaddr*>(&addr), addr_len);
++        if (crv < 0) {
++            if (errno != EINPROGRESS) {
++                result.error = std::string{"TCP connect failed: "} + std::strerror(errno);
++                return result;
++            }
++            int prv = poll_with_deadline(fd, POLLOUT, deadline, cancelled);
++            if (prv == -2) {
++                result.error = "HTTPS request cancelled";
++                return result;
++            }
++            if (prv == 0) {
++                result.timed_out = true;
++                result.error = "TCP connect timed out";
++                return result;
++            }
++            if (prv < 0) {
++                result.error = "TCP connect poll failed";
++                return result;
++            }
++            int so_err = 0;
++            socklen_t so_len = sizeof(so_err);
++            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &so_len) < 0 || so_err != 0) {
++                result.error = std::string{"TCP connect failed: "} +
++                               std::strerror(so_err ? so_err : errno);
++                return result;
++            }
++        }
++
++        gnutls_session_t session = nullptr;
++        if (gnutls_init(&session, GNUTLS_CLIENT | GNUTLS_NONBLOCK) != GNUTLS_E_SUCCESS) {
++            result.error = "Failed to initialize GnuTLS session";
++            return result;
++        }
++        struct SessionGuard {
++            gnutls_session_t s;
++            ~SessionGuard() {
++                if (s)
++                    gnutls_deinit(s);
++            }
++        } session_guard{session};
++
++        if (gnutls_priority_set_direct(session, "NORMAL", nullptr) != GNUTLS_E_SUCCESS ||
++            gnutls_credentials_set(session, GNUTLS_CRD_CERTIFICATE, cred) != GNUTLS_E_SUCCESS) {
++            result.error = "Failed to configure GnuTLS session";
++            return result;
++        }
++        gnutls_transport_set_int(session, fd);
++
++        for (;;) {
++            int hrv = gnutls_handshake(session);
++            if (hrv == GNUTLS_E_SUCCESS)
++                break;
++            if (hrv != GNUTLS_E_AGAIN && hrv != GNUTLS_E_INTERRUPTED) {
++                result.error = std::string{"TLS handshake failed: "} + gnutls_strerror(hrv);
++                return result;
++            }
++            short want = gnutls_record_get_direction(session) ? POLLOUT : POLLIN;
++            int prv = poll_with_deadline(fd, want, deadline, cancelled);
++            if (prv == -2) {
++                result.error = "HTTPS request cancelled";
++                return result;
++            }
++            if (prv == 0) {
++                result.timed_out = true;
++                result.error = "TLS handshake timed out";
++                return result;
++            }
++            if (prv < 0) {
++                result.error = "TLS handshake poll failed";
++                return result;
++            }
++        }
++
++        std::string wire;
++        wire.reserve(256 + body.size());
++        wire += "POST ";
++        wire += path;
++        wire += " HTTP/1.1\r\nHost: ";
++        if (family == AF_INET6) {
++            wire += '[';
++            wire += host;
++            wire += ']';
++        } else {
++            wire += host;
++        }
++        wire += ':';
++        wire += std::to_string(port);
++        wire += "\r\nContent-Type: ";
++        wire += content_type;
++        wire += "\r\nContent-Length: ";
++        wire += std::to_string(body.size());
++        wire += "\r\nConnection: close\r\n\r\n";
++        wire += body;
++
++        size_t sent = 0;
++        while (sent < wire.size()) {
++            ssize_t srv = gnutls_record_send(session, wire.data() + sent, wire.size() - sent);
++            if (srv > 0) {
++                sent += static_cast<size_t>(srv);
++                continue;
++            }
++            if (srv == GNUTLS_E_AGAIN || srv == GNUTLS_E_INTERRUPTED) {
++                int prv = poll_with_deadline(fd, POLLOUT, deadline, cancelled);
++                if (prv == -2) {
++                    result.error = "HTTPS request cancelled";
++                    return result;
++                }
++                if (prv == 0) {
++                    result.timed_out = true;
++                    result.error = "HTTPS send timed out";
++                    return result;
++                }
++                if (prv < 0) {
++                    result.error = "HTTPS send poll failed";
++                    return result;
++                }
++                continue;
++            }
++            result.error = std::string{"TLS send failed: "} + gnutls_strerror(static_cast<int>(srv));
++            return result;
++        }
++
++        std::string raw_response;
++        raw_response.reserve(4096);
++        std::array<char, 16384> buf{};
++        for (;;) {
++            ssize_t rrv = gnutls_record_recv(session, buf.data(), buf.size());
++            if (rrv > 0) {
++                if (raw_response.size() + static_cast<size_t>(rrv) >
++                    HTTPS_MAX_RESPONSE_BYTES + 65536) {
++                    result.error = "HTTPS response exceeded size limit";
++                    return result;
++                }
++                raw_response.append(buf.data(), static_cast<size_t>(rrv));
++                if (http_response_complete(raw_response))
++                    break;
++                continue;
++            }
++            if (rrv == 0)
++                break;
++            if (rrv == GNUTLS_E_PREMATURE_TERMINATION && !raw_response.empty())
++                break;
++            if (rrv == GNUTLS_E_AGAIN || rrv == GNUTLS_E_INTERRUPTED) {
++                int prv = poll_with_deadline(fd, POLLIN, deadline, cancelled);
++                if (prv == -2) {
++                    result.error = "HTTPS request cancelled";
++                    return result;
++                }
++                if (prv == 0) {
++                    result.timed_out = true;
++                    result.error = "HTTPS response timed out";
++                    return result;
++                }
++                if (prv < 0) {
++                    result.error = "HTTPS receive poll failed";
++                    return result;
++                }
++                continue;
++            }
++            result.error =
++                    std::string{"TLS receive failed: "} + gnutls_strerror(static_cast<int>(rrv));
++            return result;
++        }
++
++        (void)gnutls_bye(session, GNUTLS_SHUT_WR);
++        return parse_http_response(raw_response);
++    }
++#endif
+ }  // namespace
+ 
++struct QuicTransport::HttpsFallbackPool {
++    struct Task {
++        std::string host;
++        uint16_t port = 0;
++        std::string path;
++        std::string content_type;
++        std::string body;
++        std::chrono::milliseconds timeout{5s};
++        std::shared_ptr<std::atomic<bool>> cancel_token;
++        std::function<void(HttpsResult)> on_done;
++        std::function<void()> on_cancelled;
++    };
++
++    std::mutex mu;
++    std::condition_variable cv;
++    std::deque<Task> queue;
++    std::vector<std::thread> workers;
++    bool stopping = false;
++    bool started = false;
++    std::shared_ptr<std::atomic<bool>> current_cancel = std::make_shared<std::atomic<bool>>(false);
++#ifndef _WIN32
++    gnutls_certificate_credentials_t cred = nullptr;
++#endif
++
++    HttpsFallbackPool() {
++#ifndef _WIN32
++        gnutls_global_init();
++        if (gnutls_certificate_allocate_credentials(&cred) != GNUTLS_E_SUCCESS)
++            cred = nullptr;
++#endif
++    }
++
++    ~HttpsFallbackPool() {
++        shutdown();
++#ifndef _WIN32
++        if (cred) {
++            gnutls_certificate_free_credentials(cred);
++            cred = nullptr;
++        }
++#endif
++    }
++
++    void ensure_started_locked() {
++        if (started || stopping)
++            return;
++        started = true;
++        workers.reserve(HTTPS_WORKER_THREADS);
++        for (size_t i = 0; i < HTTPS_WORKER_THREADS; ++i)
++            workers.emplace_back([this] { worker_loop(); });
++    }
++
++    void enqueue(Task task) {
++        std::unique_lock lock{mu};
++        if (stopping) {
++            auto on_cancel = std::move(task.on_cancelled);
++            lock.unlock();
++            if (on_cancel)
++                on_cancel();
++            return;
++        }
++        task.cancel_token = current_cancel;
++        ensure_started_locked();
++        queue.push_back(std::move(task));
++        cv.notify_one();
++    }
++
++    void cancel_pending() {
++        std::deque<Task> dropped;
++        {
++            std::lock_guard lock{mu};
++            current_cancel->store(true, std::memory_order_release);
++            current_cancel = std::make_shared<std::atomic<bool>>(false);
++            dropped.swap(queue);
++        }
++        for (auto& task : dropped)
++            if (task.on_cancelled)
++                task.on_cancelled();
++    }
++
++    void shutdown() {
++        std::deque<Task> dropped;
++        std::vector<std::thread> to_join;
++        {
++            std::lock_guard lock{mu};
++            if (stopping)
++                return;
++            stopping = true;
++            current_cancel->store(true, std::memory_order_release);
++            dropped.swap(queue);
++            to_join.swap(workers);
++        }
++        cv.notify_all();
++        for (auto& t : to_join)
++            if (t.joinable())
++                t.join();
++        for (auto& task : dropped)
++            if (task.on_cancelled)
++                task.on_cancelled();
++    }
++
++    void worker_loop() {
++        for (;;) {
++            Task task;
++            {
++                std::unique_lock lock{mu};
++                cv.wait(lock, [this] { return stopping || !queue.empty(); });
++                if (stopping && queue.empty())
++                    return;
++                task = std::move(queue.front());
++                queue.pop_front();
++            }
++            if (!task.cancel_token || task.cancel_token->load(std::memory_order_acquire)) {
++                if (task.on_cancelled)
++                    task.on_cancelled();
++                continue;
++            }
++#ifndef _WIN32
++            HttpsResult res;
++            if (!cred) {
++                res.error = "GnuTLS credentials unavailable";
++            } else {
++                res = perform_https_post(
++                        task.host,
++                        task.port,
++                        task.path,
++                        task.content_type,
++                        task.body,
++                        task.timeout,
++                        cred,
++                        *task.cancel_token);
++            }
++#else
++            HttpsResult res;
++            res.error = "HTTPS fallback unsupported on Windows";
++#endif
++            if (task.cancel_token->load(std::memory_order_acquire)) {
++                bool is_stopping = false;
++                {
++                    std::lock_guard lock{mu};
++                    is_stopping = stopping;
++                }
++                if (!is_stopping && task.on_cancelled)
++                    task.on_cancelled();
++                continue;
++            }
++            if (task.on_done)
++                task.on_done(std::move(res));
++        }
++    }
++};
++
+ constexpr auto ALPN = "oxenstorage"sv;
+ 
+ QuicTransport::QuicTransport(config::QuicTransport config, oxen::quic::Loop& loop) :
+-        _config{std::move(config)}, _loop{loop} {
++        _config{std::move(config)},
++        _loop{loop},
++        _https_pool{std::make_unique<HttpsFallbackPool>()} {
+     log::trace(cat, "Initializing.");
+     _recreate_endpoint();
+ }
+ 
+ QuicTransport::~QuicTransport() {
++    // Stop and join HTTPS fallback workers before stopping `_jq` so no worker can post onto a
++    // stopped queue or touch members during teardown.
++    if (_https_pool)
++        _https_pool->shutdown();
++
+     // Nothing queued here runs after this, and whatever was running has finished by the time it
+     // returns -- so no job of ours can be part-way through when the members below go.
+     _jq.stop();
+@@ -106,6 +762,8 @@ void QuicTransport::resume(bool /*automatically_reconnect*/) {
+                     describe(e));
+         }
+         _suspended = false;
++        _https_fallback.store(false);
++        _https_verified_nodes.clear();
+         _reset_outage_tracking();
+         log::info(cat, "Resumed.");
+     });
+@@ -124,13 +782,18 @@ void QuicTransport::set_node_failure_reporter(node_failure_reporter_t reporter)
+ 
+ void QuicTransport::verify_connectivity(
+         service_node node,
+-        std::chrono::milliseconds /*timeout*/,
++        std::chrono::milliseconds timeout,
+         const std::string& request_id,
+         const RequestCategory category,
+         std::function<void(bool success, std::optional<uint64_t> error_code)> callback) {
+     // For Quic, a successful connection IS a successful ping so we can just check for an existing
+     // connection and, if one doesn't exist, try to establish one
+-    _jq.call([this, node = std::move(node), cb = std::move(callback), request_id, category]() {
++    _jq.call([this, node = std::move(node), timeout, cb = std::move(callback), request_id, category]() mutable {
++        if (_https_fallback.load()) {
++            _verify_connectivity_https(std::move(node), timeout, request_id, std::move(cb));
++            return;
++        }
++
+         const auto pubkey_hex = node.remote_pubkey.hex();
+ 
+         // If we already have a connection we can stop here
+@@ -192,6 +855,10 @@ void QuicTransport::_close_connections() {
+         _endpoint->close_conns();
+     _endpoint.reset();
+ 
++    if (_https_pool)
++        _https_pool->cancel_pending();
++    _https_verified_nodes.clear();
++
+     // Clear all storage of requests, paths and connections so that we are in a fresh state on
+     // relaunch
+     _active_connection_ids.clear();
+@@ -249,14 +916,23 @@ void QuicTransport::_on_connection_established(const ed25519_pubkey& pubkey) {
+     }
+ }
+ 
+-void QuicTransport::_handle_handshake_timeout(const ed25519_pubkey& pubkey) {
+-    if (!_report_node_failure)
++void QuicTransport::_enable_https_fallback() {
++    if (_https_fallback.exchange(true))
+         return;
+ 
++    log::warning(
++            cat,
++            "UDP/QUIC appears blocked on this network; enabling HTTPS/TCP fallback transport.");
++    if (on_status_changed)
++        on_status_changed();
++}
++
++void QuicTransport::_handle_handshake_timeout(const ed25519_pubkey& pubkey) {
+     // If we already have at least one active connection, local connectivity is proven and this
+     // timeout is evidence against the target node.
+     if (!_active_connection_ids.empty()) {
+-        (*_report_node_failure)(pubkey, false);
++        if (_report_node_failure)
++            (*_report_node_failure)(pubkey, false);
+         return;
+     }
+ 
+@@ -279,6 +955,7 @@ void QuicTransport::_handle_handshake_timeout(const ed25519_pubkey& pubkey) {
+                 _unconfirmed_handshake_timeouts.size());
+         _local_outage_detected = true;
+         _unconfirmed_handshake_timeouts.clear();
++        _enable_https_fallback();
+     }
+ }
+ 
+@@ -310,6 +987,242 @@ void QuicTransport::_update_status(ConnectionStatus new_status) {
+         on_status_changed();
+ }
+ 
++void QuicTransport::_verify_connectivity_https(
++        service_node node,
++        std::chrono::milliseconds timeout,
++        const std::string& request_id,
++        std::function<void(bool success, std::optional<uint64_t> error_code)> callback) {
++    if (_suspended || node.https_port == 0 || !_https_pool) {
++        callback(false, std::nullopt);
++        return;
++    }
++
++    const auto pubkey_hex = node.remote_pubkey.hex();
++    if (_https_verified_nodes.count(pubkey_hex)) {
++        callback(true, std::nullopt);
++        return;
++    }
++
++    if (_status.load() == ConnectionStatus::unknown ||
++        _status.load() == ConnectionStatus::disconnected)
++        _update_status(ConnectionStatus::connecting);
++
++    auto shared_cb = std::make_shared<
++            std::function<void(bool success, std::optional<uint64_t> error_code)>>(
++            std::move(callback));
++    auto delivered = std::make_shared<std::atomic<bool>>(false);
++
++    HttpsFallbackPool::Task task;
++    task.host = node.host();
++    task.port = node.https_port;
++    task.path = "/storage_rpc/v1";
++    task.content_type = "application/json";
++    task.body = R"({"method":"info","params":{}})";
++    task.timeout = std::max(timeout, std::chrono::milliseconds{4000});
++    task.on_cancelled = [this, shared_cb, delivered] {
++        if (delivered->exchange(true))
++            return;
++        try {
++            _jq.call([shared_cb] { (*shared_cb)(false, std::nullopt); });
++        } catch (...) {
++        }
++    };
++    task.on_done = [this, node, pubkey_hex, request_id, shared_cb, delivered](HttpsResult res) {
++        if (delivered->exchange(true))
++            return;
++        try {
++            _jq.call([this,
++                      node,
++                      pubkey_hex,
++                      request_id,
++                      shared_cb,
++                      res = std::move(res)]() mutable {
++                if (_suspended) {
++                    (*shared_cb)(false, std::nullopt);
++                    return;
++                }
++                if (res.transport_ok && res.status_code >= 200 && res.status_code <= 299) {
++                    log::info(
++                            cat,
++                            "[Request {}] Verified HTTPS connectivity to {} ({}:{}).",
++                            request_id,
++                            pubkey_hex,
++                            node.host(),
++                            node.https_port);
++                    _https_verified_nodes.insert(pubkey_hex);
++                    _update_status(ConnectionStatus::connected);
++                    if (on_connection_established) {
++                        try {
++                            on_connection_established(node.remote_pubkey);
++                        } catch (const std::exception& e) {
++                            log::error(
++                                    cat,
++                                    "Connection-established listener for {} threw: {}",
++                                    pubkey_hex,
++                                    e.what());
++                        }
++                    }
++                    (*shared_cb)(true, std::nullopt);
++                    return;
++                }
++
++                log::debug(
++                        cat,
++                        "[Request {}] HTTPS connectivity check to {} ({}:{}) failed: {} (HTTP {})",
++                        request_id,
++                        pubkey_hex,
++                        node.host(),
++                        node.https_port,
++                        res.error,
++                        res.status_code);
++                _https_verified_nodes.erase(pubkey_hex);
++                (*shared_cb)(false, std::nullopt);
++            });
++        } catch (...) {
++        }
++    };
++    _https_pool->enqueue(std::move(task));
++}
++
++void QuicTransport::_send_request_https(
++        service_node node, Request request, network_response_callback_t callback) {
++    if (_suspended) {
++        callback(
++                false,
++                false,
++                ERROR_NETWORK_SUSPENDED,
++                {content_type_plain_text},
++                "QuickTransport is suspended.");
++        return;
++    }
++    if (node.https_port == 0 || !_https_pool) {
++        callback(
++                false,
++                false,
++                ERROR_INVALID_DESTINATION,
++                {content_type_plain_text},
++                "Service node has no HTTPS port for fallback");
++        return;
++    }
++
++    auto timeout = request.time_remaining();
++    if (timeout <= 0s) {
++        callback(
++                false,
++                true,
++                ERROR_REQUEST_TIMEOUT,
++                {content_type_plain_text},
++                "Request already timed out");
++        return;
++    }
++
++    const auto pubkey_hex = node.remote_pubkey.hex();
++    HttpsFallbackPool::Task task;
++    task.host = node.host();
++    task.port = node.https_port;
++    task.timeout = timeout;
++
++    if (request.endpoint == "onion_req") {
++        task.path = "/onion_req/v2";
++        task.content_type = "application/octet-stream";
++        if (request.body)
++            task.body.assign(
++                    reinterpret_cast<const char*>(request.body->data()), request.body->size());
++    } else {
++        task.path = "/storage_rpc/v1";
++        task.content_type = "application/json";
++        nlohmann::json params = nlohmann::json::object();
++        if (request.body && !request.body->empty()) {
++            std::string_view raw{
++                    reinterpret_cast<const char*>(request.body->data()), request.body->size()};
++            auto parsed = nlohmann::json::parse(raw, nullptr, false);
++            if (!parsed.is_discarded())
++                params = std::move(parsed);
++        }
++        task.body = nlohmann::json{{"method", request.endpoint}, {"params", std::move(params)}}
++                            .dump();
++    }
++
++    auto shared_cb = std::make_shared<network_response_callback_t>(std::move(callback));
++    auto delivered = std::make_shared<std::atomic<bool>>(false);
++    const std::string req_id = request.request_id;
++
++    task.on_cancelled = [this, shared_cb, delivered] {
++        if (delivered->exchange(true))
++            return;
++        try {
++            _jq.call([this, shared_cb] {
++                (*shared_cb)(
++                        false,
++                        false,
++                        (_suspended ? ERROR_NETWORK_SUSPENDED : ERROR_CONNECTION_CLOSED),
++                        {content_type_plain_text},
++                        (_suspended ? "QuickTransport is suspended."
++                                    : "QuickTransport closed its connections."));
++            });
++        } catch (...) {
++        }
++    };
++    task.on_done = [this, node, pubkey_hex, req_id, shared_cb, delivered](HttpsResult res) {
++        if (delivered->exchange(true))
++            return;
++        try {
++            _jq.call([this, node, pubkey_hex, req_id, shared_cb, res = std::move(res)]() mutable {
++                if (res.transport_ok) {
++                    const bool ok = (res.status_code >= 200 && res.status_code <= 299);
++                    if (ok) {
++                        _https_verified_nodes.insert(pubkey_hex);
++                        _update_status(ConnectionStatus::connected);
++                    }
++                    (*shared_cb)(
++                            ok,
++                            false,
++                            res.status_code,
++                            std::move(res.headers),
++                            std::move(res.body));
++                    return;
++                }
++
++                log::warning(
++                        cat,
++                        "[Request {}] HTTPS fallback request to {} ({}:{}) failed: {}",
++                        req_id,
++                        pubkey_hex,
++                        node.host(),
++                        node.https_port,
++                        res.error);
++                _https_verified_nodes.erase(pubkey_hex);
++
++                if (auto it = _failure_listeners.find(pubkey_hex); it != _failure_listeners.end()) {
++                    auto to_fail = std::move(it->second);
++                    _failure_listeners.erase(it);
++                    for (const auto& listener : to_fail)
++                        listener();
++                }
++                if (on_connection_lost) {
++                    try {
++                        on_connection_lost(node.remote_pubkey);
++                    } catch (...) {
++                    }
++                }
++                if (_active_connection_ids.empty() && _https_verified_nodes.empty())
++                    _update_status(ConnectionStatus::disconnected);
++
++                (*shared_cb)(
++                        false,
++                        res.timed_out,
++                        (res.timed_out ? ERROR_REQUEST_TIMEOUT : -1),
++                        {content_type_plain_text},
++                        res.error.empty() ? std::string{"HTTPS fallback request failed"}
++                                          : std::move(res.error));
++            });
++        } catch (...) {
++        }
++    };
++
++    _https_pool->enqueue(std::move(task));
++}
++
+ void QuicTransport::_send_request_internal(Request request, network_response_callback_t callback) {
+     // If we are suspended then fail immediately
+     if (_suspended)
+@@ -320,6 +1233,12 @@ void QuicTransport::_send_request_internal(Request request, network_response_cal
+                 {content_type_plain_text},
+                 "QuickTransport is suspended.");
+ 
++    if (_https_fallback.load() && std::holds_alternative<service_node>(request.destination)) {
++        auto node = std::get<service_node>(request.destination);
++        _send_request_https(std::move(node), std::move(request), std::move(callback));
++        return;
++    }
++
+     std::optional<oxen::quic::RemoteAddress> remote;
+ 
+     std::visit(
+@@ -797,7 +1716,7 @@ void QuicTransport::_fail_connection(
+     }
+ 
+     // If we have no longer have any active connections then we are disconnected
+-    if (_active_connection_ids.empty())
++    if (_active_connection_ids.empty() && _https_verified_nodes.empty())
+         _update_status(ConnectionStatus::disconnected);
+ }
+ 
+diff --git i/tests/test_quic_transport.cpp w/tests/test_quic_transport.cpp
+index a8202f6..fdfddb1 100644
+--- i/tests/test_quic_transport.cpp
++++ w/tests/test_quic_transport.cpp
+@@ -224,4 +224,48 @@ TEST_CASE("Network", "[network][quic_transport][outage_detection]") {
+         TestQuicTransport::simulate_connection_established(*transport, key_n(1));
+         CHECK(reported.empty());
+     }
++
++    SECTION("Local UDP outage engages HTTPS fallback and resume resets back to QUIC") {
++        CHECK_FALSE(transport->is_https_fallback());
++
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(1));
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(2));
++        CHECK_FALSE(transport->is_https_fallback());
++
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(3));
++        CHECK(transport->is_https_fallback());
++
++        // Suspending and resuming (e.g. wake from sleep or network switch) restores QUIC first.
++        transport->suspend();
++        transport->resume(true);
++        CHECK_FALSE(transport->is_https_fallback());
++    }
++
++    SECTION("HTTPS fallback handles unreachable port and close_connections cleanly") {
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(1));
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(2));
++        TestQuicTransport::simulate_handshake_timeout(*transport, key_n(3));
++        REQUIRE(transport->is_https_fallback());
++
++        // Loopback port with nothing listening fails cleanly with no strike error code.
++        auto node = test_node();
++        node.https_port = 1;
++        std::promise<std::pair<bool, std::optional<uint64_t>>> verify_res;
++        transport->verify_connectivity(
++                node,
++                1s,
++                "HTTPS-REFUSED",
++                RequestCategory::standard_small,
++                [&verify_res](bool ok, std::optional<uint64_t> err) {
++                    verify_res.set_value({ok, err});
++                });
++        auto vfut = verify_res.get_future();
++        REQUIRE(vfut.wait_for(5s) == std::future_status::ready);
++        auto [ok, err] = vfut.get();
++        CHECK_FALSE(ok);
++        CHECK_FALSE(err.has_value());
++
++        // Closing connections in HTTPS fallback mode completes cleanly without hanging.
++        CHECK_NOTHROW(transport->close_connections());
++    }
+ }

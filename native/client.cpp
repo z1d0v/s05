@@ -46,6 +46,7 @@
 #include <csignal>
 #include <cctype>
 #include <span>
+#include <sstream>
 #include <sys/stat.h>
 #include <string>
 #include <thread>
@@ -261,6 +262,44 @@ void attach_mainnet(session::client::Client& client, const fs::path& cache) {
             opt::router::onion_requests(),
             opt::cache_directory{cache},
     });
+}
+
+// Snapshot of active IPv4 default routes on Linux so switching Wi-Fi, plugging in
+// Ethernet, or toggling a VPN resets stale pre-switch QUIC sockets without D-Bus.
+std::string linux_default_route_signature() {
+#ifdef __linux__
+    std::ifstream in("/proc/net/route");
+    if (!in) {
+        return {};
+    }
+    std::string line;
+    std::getline(in, line);
+    std::vector<std::string> defaults;
+    while (std::getline(in, line)) {
+        std::istringstream iss(line);
+        std::string iface;
+        std::string dest;
+        std::string gateway;
+        std::string flags_hex;
+        if (!(iss >> iface >> dest >> gateway >> flags_hex)) {
+            continue;
+        }
+        if (dest == "00000000") {
+            defaults.push_back(iface + ":" + gateway);
+        }
+    }
+    std::sort(defaults.begin(), defaults.end());
+    std::string out;
+    for (const auto& entry : defaults) {
+        if (!out.empty()) {
+            out += ",";
+        }
+        out += entry;
+    }
+    return out;
+#else
+    return {};
+#endif
 }
 
 std::mutex incoming_mu;
@@ -1506,7 +1545,14 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
             {"proto", kProtoVersion},
             {"sessionId", client.core.globals.session_id_hex()},
     });
-    bool announced = false;
+    std::optional<bool> last_emitted_reached;
+    std::optional<bool> last_emitted_https;
+    std::optional<std::chrono::steady_clock::time_point> offline_since;
+    auto last_sys_tick = std::chrono::system_clock::now();
+    auto last_steady_tick = std::chrono::steady_clock::now();
+    std::string last_route_sig = linux_default_route_signature();
+    auto next_route_check = last_steady_tick + 5s;
+    auto last_net_reset = last_steady_tick - 60s;
     auto next_names = std::chrono::steady_clock::now();
     std::unordered_map<std::string, std::string> emitted_names;
     std::atomic<bool> shutting_down{false};
@@ -1850,18 +1896,98 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
         nlohmann::json command;
         try {
         pump_sends();
-        if (!announced) {
-            const bool reached = client.core.call_get([&client] {
-                return client.core.swarm_node().has_value();
-            });
-            if (reached) {
-                announced = true;
+        {
+            const auto now_sys = std::chrono::system_clock::now();
+            const auto now_steady = std::chrono::steady_clock::now();
+            const auto sys_delta =
+                    std::chrono::duration_cast<std::chrono::seconds>(now_sys - last_sys_tick);
+            const auto steady_delta =
+                    std::chrono::duration_cast<std::chrono::seconds>(now_steady - last_steady_tick);
+            const auto sleep_drift = sys_delta - steady_delta;
+            last_sys_tick = now_sys;
+            last_steady_tick = now_steady;
+
+            bool need_net_reset = (sleep_drift >= 15s || sleep_drift <= -15s);
+            const char* reset_reason = need_net_reset ? "system wake" : nullptr;
+            if (now_steady >= next_route_check) {
+                next_route_check = now_steady + 5s;
+                const std::string route_now = linux_default_route_signature();
+                if (route_now != last_route_sig) {
+                    const bool came_up_or_switched = !route_now.empty();
+                    last_route_sig = route_now;
+                    if (came_up_or_switched && !need_net_reset) {
+                        need_net_reset = true;
+                        reset_reason = "route change";
+                    }
+                }
+            }
+
+            if (need_net_reset && now_steady - last_net_reset >= 5s) {
+                last_net_reset = now_steady;
+                try {
+                    if (auto* net = client.core.call_get([&client] { return client.core.network(); })) {
+                        net->suspend();
+                        net->resume(true);
+                    }
+                } catch (...) {
+                }
+                emit_frame({{"e", "debug"}, {"line", std::string{"network reset after "} + (reset_reason ? reset_reason : "change")}});
+                if (last_emitted_reached == true) {
+                    last_emitted_reached = false;
+                    last_emitted_https = false;
+                    offline_since.reset();
+                    emit_frame({{"e", "swarm"}, {"reached", false}, {"transport", "quic"}});
+                }
+            }
+
+            bool has_swarm = false;
+            bool net_connected = false;
+            bool https_fallback = false;
+            try {
+                client.core.call_get([&] {
+                    has_swarm = client.core.swarm_node().has_value();
+                    if (auto* net = client.core.network()) {
+                        net_connected =
+                                net->get_status() == session::network::ConnectionStatus::connected;
+                        https_fallback = net->is_https_fallback();
+                    }
+                });
+            } catch (...) {
+            }
+
+            const bool online_now = has_swarm && net_connected;
+            if (online_now) {
+                offline_since.reset();
                 if (!swarm_ready.exchange(true)) {
                     swarm_ready_ms.store(steady_ms());
                 }
-                emit_frame({{"e", "swarm"}, {"reached", true}});
-                emit_profile();
-                resume_sync_copies(client);
+                if (last_emitted_reached != true || last_emitted_https != https_fallback) {
+                    const bool newly_online = (last_emitted_reached != true);
+                    last_emitted_reached = true;
+                    last_emitted_https = https_fallback;
+                    emit_frame({
+                            {"e", "swarm"},
+                            {"reached", true},
+                            {"transport", https_fallback ? "https" : "quic"},
+                    });
+                    if (newly_online) {
+                        emit_profile();
+                        resume_sync_copies(client);
+                    }
+                }
+            } else if (last_emitted_reached == true) {
+                if (!offline_since) {
+                    offline_since = now_steady;
+                } else if (now_steady - *offline_since >= 4s) {
+                    last_emitted_reached = false;
+                    last_emitted_https = false;
+                    offline_since.reset();
+                    emit_frame({
+                            {"e", "swarm"},
+                            {"reached", false},
+                            {"transport", https_fallback ? "https" : "quic"},
+                    });
+                }
             }
         }
         release_opening(&client, false);

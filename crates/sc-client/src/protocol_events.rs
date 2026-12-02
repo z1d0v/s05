@@ -35,6 +35,7 @@ pub enum HelperEvent {
     },
     Swarm {
         reached: bool,
+        https_fallback: bool,
     },
     Profile {
         id: Option<String>,
@@ -226,6 +227,7 @@ impl HelperEvent {
             },
             "swarm" => Self::Swarm {
                 reached: bool_field(&map, "reached"),
+                https_fallback: str_field(&map, "transport") == "https",
             },
             "profile" => Self::Profile {
                 id: opt_str_field(&map, "id"),
@@ -442,5 +444,40 @@ impl HelperEvent {
             "bye" => Self::Bye,
             _ => Self::Unknown { event_name: name },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn swarm_event_parses_transport_fallback() {
+        let parse = |v: Value| match v {
+            Value::Object(map) => HelperEvent::from_json_map(map),
+            _ => HelperEvent::Bye,
+        };
+        assert_eq!(
+            parse(json!({"e": "swarm", "reached": true, "transport": "https"})),
+            HelperEvent::Swarm {
+                reached: true,
+                https_fallback: true,
+            }
+        );
+        assert_eq!(
+            parse(json!({"e": "swarm", "reached": true, "transport": "quic"})),
+            HelperEvent::Swarm {
+                reached: true,
+                https_fallback: false,
+            }
+        );
+        assert_eq!(
+            parse(json!({"e": "swarm", "reached": false})),
+            HelperEvent::Swarm {
+                reached: false,
+                https_fallback: false,
+            }
+        );
     }
 }

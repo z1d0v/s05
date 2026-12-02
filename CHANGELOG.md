@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Automatic HTTPS/TCP fallback transport:** when outbound UDP/QUIC is blocked (e.g. corporate/hotel Wi-Fi), `session-client` automatically falls back to HTTPS over TCP (`https_port`, preferring standard port `22021`) so messages, ONS lookups, and attachments continue working just like Session Desktop, and resets back to QUIC on wake or network switch.
+
+### Fixed
+
+- **Live connection status indicator:** wired `libsession`'s live `ConnectionStatus` and transport mode into the TUI header (`● Online`, `● Online (HTTPS)`, `○ Offline`) instead of sticking on `● Online` after initial startup.
+- **Linux sleep/wake and network-change recovery:** detects system suspend/resume (wall-vs-monotonic clock drift) and Linux default-route changes (`/proc/net/route`) to cleanly reset stale pre-sleep QUIC connections and resync clocks immediately.
+
 ## [0.9.5] - 2026-12-01
 
 ### Changed

@@ -17,10 +17,14 @@ use crate::workspace::{ChatMessage, Conversation, NetworkStatus, SendStatus, Wor
 
 impl WorkspaceState {
     pub fn apply_swarm_status(&mut self, reached: bool) {
-        self.network = if reached {
-            NetworkStatus::Online
-        } else {
-            NetworkStatus::Offline
+        self.apply_swarm_transport(reached, false);
+    }
+
+    pub fn apply_swarm_transport(&mut self, reached: bool, https_fallback: bool) {
+        self.network = match (reached, https_fallback) {
+            (true, true) => NetworkStatus::OnlineHttps,
+            (true, false) => NetworkStatus::Online,
+            (false, _) => NetworkStatus::Offline,
         };
     }
 

@@ -47,6 +47,7 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
         } else {
             let link = match state.workspace().map(|w| w.network) {
                 Some(sc_core::workspace::NetworkStatus::Online) => "Online",
+                Some(sc_core::workspace::NetworkStatus::OnlineHttps) => "Online (HTTPS)",
                 _ => "Offline",
             };
             vec![
