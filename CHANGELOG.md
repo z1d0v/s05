@@ -5,7 +5,7 @@
 ### Changed
 
 - **Renamed project to `s05`:** renamed the binary (`s05`), internal native helper (`s05-client`), packages (`s05` / `s05-bin`), desktop entry (`s05.desktop`), XDG paths (`~/.local/share/s05/store`, `~/.config/s05`, `~/.cache/s05`), and Linux keyring application attribute (`s05`) to avoid colliding with the Session team's own upcoming `session-cli`.
-- **New `> s05_` logo:** replaced the vector SVG and inline terminal PNG welcome logo (`assets/s05-logo.svg`, `assets/s05-logo.png`).
+- **New 3-Hop Onion Zero logo:** replaced the app icon (`assets/s05-logo.svg`) and inline terminal welcome banner (`assets/s05-logo.png`) with an obsidian, stepped bone-white 3-hop concentric mark and `#00F782` core.
 
 ## [0.9.7] - 2026-12-02
 
