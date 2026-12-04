@@ -184,10 +184,16 @@ pub fn sync_inline_graphics(
             if painted.as_ref() == Some(&target) {
                 return;
             }
-            let seq = encode_kitty_png_rows(INTRO_LOGO_PNG, rows);
+            let aspect = terminal_cell_aspect();
+            let max_rows_for_width = (f64::from(cols) / aspect).floor().max(1.0) as u16;
+            let draw_rows = rows.min(max_rows_for_width);
+            let draw_cols_est = (f64::from(draw_rows) * aspect).ceil() as u16;
+            let draw_col = col.saturating_add(cols.saturating_sub(draw_cols_est) / 2);
+            let draw_row = row.saturating_add(rows.saturating_sub(draw_rows) / 2);
+            let seq = encode_kitty_png_rows(INTRO_LOGO_PNG, draw_rows);
             let mut out = io::stdout();
             let _ = out.write_all(KITTY_CLEAR_IMAGES.as_bytes());
-            let _ = write!(out, "\x1b7\x1b[{row};{col}H{seq}\x1b8");
+            let _ = write!(out, "\x1b7\x1b[{draw_row};{draw_col}H{seq}\x1b8");
             let _ = out.flush();
             *painted = Some(target);
         }

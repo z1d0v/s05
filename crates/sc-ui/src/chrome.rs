@@ -1,7 +1,7 @@
 //! Shared UI style & chrome helpers: palette styles, rounded modal card frames
 //! with generous inner padding, inline section rules, and two-tone footers.
 
-use ratatui::layout::{Alignment, Rect};
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
@@ -262,6 +262,97 @@ pub(crate) fn card_block_options<'a>(
     block
 }
 
+pub(crate) const INTRO_LOGO_SLOT_COLS: u16 = 11;
+pub(crate) const INTRO_LOGO_GUTTER_COLS: u16 = 14;
+pub(crate) const INTRO_LOGO_MIN_ROWS: u16 = 4;
+pub(crate) const INTRO_LOGO_MAX_ROWS: u16 = 5;
+pub(crate) const INTRO_LOGO_MIN_INNER_W: u16 = 44;
+
+fn visual_row_count(lines: &[Line<'_>], width: usize) -> usize {
+    let w = width.max(1);
+    lines
+        .iter()
+        .map(|l| {
+            if l.width() <= w {
+                1
+            } else {
+                let text: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+                crate::layout::wrap_words(&text, w).len().max(1)
+            }
+        })
+        .sum()
+}
+
+pub(crate) fn logo_card_layout(lines: &[Line<'_>], area: Rect) -> (Rect, bool) {
+    // 2 border cols + 4 horizontal padding cols = 6 cols chrome.
+    let probe = overlay_rect(area, 6, false);
+    let inner_w = probe.width.saturating_sub(6);
+    let two_col = inner_w >= INTRO_LOGO_MIN_INNER_W;
+    let text_w = if two_col {
+        inner_w.saturating_sub(INTRO_LOGO_GUTTER_COLS).max(1) as usize
+    } else {
+        inner_w.max(1) as usize
+    };
+    let rows = visual_row_count(lines, text_w);
+    let content_rows = if two_col {
+        rows.max(INTRO_LOGO_MIN_ROWS as usize)
+    } else {
+        rows
+    };
+    let desired_h = (content_rows as u16).saturating_add(4);
+    let rect = overlay_rect(area, desired_h, false);
+    let actual_inner_w = rect.width.saturating_sub(6);
+    let actual_inner_h = rect.height.saturating_sub(4);
+    let show_logo =
+        actual_inner_w >= INTRO_LOGO_MIN_INNER_W && actual_inner_h >= INTRO_LOGO_MIN_ROWS;
+    (rect, show_logo)
+}
+
+fn intro_emblem_lines(rows: u16, p: Palette) -> Vec<Line<'static>> {
+    let outer = muted_style(p);
+    let mid = message_style(p);
+    let spark = green_style(p).add_modifier(Modifier::BOLD);
+    if rows <= INTRO_LOGO_MIN_ROWS {
+        return vec![
+            Line::from(Span::styled(" ╭─────  ╮ ", outer)),
+            Line::from(vec![
+                Span::styled(" │ ", outer),
+                Span::styled("╭─", mid),
+                Span::styled("●", spark),
+                Span::styled("─╮", mid),
+                Span::styled(" │ ", outer),
+            ]),
+            Line::from(vec![
+                Span::styled(" │ ", outer),
+                Span::styled("  ──╯", mid),
+                Span::styled(" │ ", outer),
+            ]),
+            Line::from(Span::styled(" ╰───────╯ ", outer)),
+        ];
+    }
+    vec![
+        Line::from(Span::styled("╭───────  ╮", outer)),
+        Line::from(vec![
+            Span::styled("│ ", outer),
+            Span::styled("╭─────╮", mid),
+            Span::styled(" │", outer),
+        ]),
+        Line::from(vec![
+            Span::styled("│ ", outer),
+            Span::styled("│  ", mid),
+            Span::styled("●", spark),
+            Span::styled("  │", mid),
+            Span::styled(" │", outer),
+        ]),
+        Line::from(vec![
+            Span::styled("│ ", outer),
+            Span::styled("  ────╯", mid),
+            Span::styled(" │", outer),
+        ]),
+        Line::from(Span::styled("╰─────────╯", outer)),
+    ]
+}
+
 pub(crate) fn render_card(
     title: Option<&str>,
     lines: Vec<Line<'_>>,
@@ -272,17 +363,7 @@ pub(crate) fn render_card(
     // 2 border cols + 4 horizontal padding cols = 6 cols chrome.
     let probe = overlay_rect(area, 6, false);
     let inner_w = probe.width.saturating_sub(6).max(1) as usize;
-    let visual_rows: usize = lines
-        .iter()
-        .map(|l| {
-            if l.width() <= inner_w {
-                1
-            } else {
-                let text: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
-                crate::layout::wrap_words(&text, inner_w).len().max(1)
-            }
-        })
-        .sum();
+    let visual_rows = visual_row_count(&lines, inner_w);
     // 2 border rows + 2 vertical padding rows (Padding::new(2, 2, 1, 1))
     let desired_h = (visual_rows as u16).saturating_add(4);
     let rect = overlay_rect(area, desired_h, false);
@@ -292,4 +373,53 @@ pub(crate) fn render_card(
         .style(bg_style(p))
         .wrap(Wrap { trim: false });
     frame.render_widget(para, rect);
+}
+
+/// Two-column onboarding card placing the square s05 emblem on the left and
+/// card copy on the right, falling back to `render_card` on narrow terminals.
+pub(crate) fn render_logo_card(
+    title: Option<&str>,
+    lines: Vec<Line<'_>>,
+    inline_graphics: bool,
+    p: Palette,
+    area: Rect,
+    frame: &mut Frame<'_>,
+) {
+    let (rect, show_logo) = logo_card_layout(&lines, area);
+    if !show_logo {
+        render_card(title, lines, p, area, frame);
+        return;
+    }
+    clear_overlay_halo(rect, area, p, frame);
+    let block = card_block(title, p);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(INTRO_LOGO_GUTTER_COLS),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+
+    if !inline_graphics {
+        let emblem_rows = inner.height.clamp(INTRO_LOGO_MIN_ROWS, INTRO_LOGO_MAX_ROWS);
+        let top_pad = inner.height.saturating_sub(emblem_rows) / 2;
+        let logo_area = Rect::new(
+            cols[0].x,
+            cols[0].y.saturating_add(top_pad),
+            cols[0].width,
+            cols[0].height.saturating_sub(top_pad),
+        );
+        frame.render_widget(
+            Paragraph::new(intro_emblem_lines(emblem_rows, p)).style(bg_style(p)),
+            logo_area,
+        );
+    }
+
+    let para = Paragraph::new(lines)
+        .style(bg_style(p))
+        .wrap(Wrap { trim: false });
+    frame.render_widget(para, cols[1]);
 }

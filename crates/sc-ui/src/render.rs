@@ -12,8 +12,10 @@ use sc_core::onboarding::{OnboardingScreen, PasswordStage};
 
 pub(crate) use crate::chrome::{
     bg_style, border_style, card_block_options, chrome_border_style, clear_overlay_halo,
-    contact_style, dim_backdrop, error_style, green_style, message_style, muted_style, render_card,
-    row_highlight_style, section_rule_line, two_tone_footer_lines, warn_style,
+    contact_style, dim_backdrop, error_style, green_style, logo_card_layout, message_style,
+    muted_style, render_card, render_logo_card, row_highlight_style, section_rule_line,
+    two_tone_footer_lines, warn_style, INTRO_LOGO_MAX_ROWS, INTRO_LOGO_MIN_ROWS,
+    INTRO_LOGO_SLOT_COLS,
 };
 use crate::help::render_help_card;
 use crate::sanitize_display;
@@ -236,28 +238,48 @@ fn prompt_line<'a>(shown: String, p: Palette) -> Line<'a> {
     ])
 }
 
-const INLINE_INTRO_LOGO_ROWS: usize = 3;
-
-fn intro_logo_lines(inline_graphics: bool, p: Palette) -> Vec<Line<'static>> {
-    if inline_graphics {
-        return vec![Line::from(""); INLINE_INTRO_LOGO_ROWS + 1];
-    }
-    let outer = muted_style(p);
-    let spark = green_style(p).add_modifier(Modifier::BOLD);
-    vec![
-        Line::from(Span::styled("╭───  ╮", outer)),
-        Line::from(vec![
-            Span::styled("│  ", outer),
-            Span::styled("●", spark),
-            Span::styled("  │", outer),
+fn onboarding_logo_card_lines(screen: &OnboardingScreen, p: Palette) -> Option<Vec<Line<'static>>> {
+    match screen {
+        OnboardingScreen::CustodySetup => Some(vec![
+            Line::from("Protect your local account database:"),
+            Line::from(""),
+            Line::from("p  Set an s05 password"),
+            Line::from("k  No password (desktop keyring)"),
         ]),
-        Line::from(Span::styled("╰─────╯", outer)),
-        Line::from(""),
-    ]
+        OnboardingScreen::Welcome { selected } => {
+            let items = [
+                "Create new account (c)",
+                "Link existing account (l)",
+                "Quit (q)",
+            ];
+            let mut lines = vec![
+                Line::from(Span::styled(
+                    "Unofficial terminal client for Session.",
+                    muted_style(p),
+                )),
+                Line::from(""),
+            ];
+            for (idx, label) in items.iter().enumerate() {
+                if idx == *selected {
+                    lines.push(Line::from(vec![
+                        Span::styled("> ", green_style(p).add_modifier(Modifier::BOLD)),
+                        Span::styled((*label).to_string(), row_highlight_style(p)),
+                    ]));
+                } else {
+                    lines.push(Line::from(Span::styled(
+                        format!("  {label}"),
+                        message_style(p),
+                    )));
+                }
+            }
+            Some(lines)
+        }
+        _ => None,
+    }
 }
 
 /// Exact 1-based terminal cell box `(col, row, cols, rows)` for painting the
-/// inline Kitty PNG logo at the top of the `Welcome` / `CustodySetup` card.
+/// inline Kitty PNG logo on the left side of the `Welcome` / `CustodySetup` card.
 pub fn onboarding_logo_anchor(state: &AppState, area: Rect) -> Option<(u16, u16, u16, u16)> {
     if !state.inline_graphics || state.modal.is_some() || area.width < 20 || area.height < 8 {
         return None;
@@ -265,11 +287,7 @@ pub fn onboarding_logo_anchor(state: &AppState, area: Rect) -> Option<(u16, u16,
     let AppMode::Onboarding(screen) = &state.mode else {
         return None;
     };
-    let content_rows: u16 = match screen {
-        OnboardingScreen::CustodySetup => (INLINE_INTRO_LOGO_ROWS as u16 + 1) + 4,
-        OnboardingScreen::Welcome { .. } => (INLINE_INTRO_LOGO_ROWS as u16 + 1) + 5,
-        _ => return None,
-    };
+    let lines = onboarding_logo_card_lines(screen, palette(state.theme))?;
     let vpad = u16::from(area.height >= 16);
     let hpad = crate::layout::horizontal_inset(area.width);
     let inner = Rect::new(
@@ -284,16 +302,16 @@ pub fn onboarding_logo_anchor(state: &AppState, area: Rect) -> Option<(u16, u16,
         inner.width,
         inner.height.saturating_sub(3).max(1),
     );
-    let card = crate::overlay::overlay_rect(body, content_rows.saturating_add(4), false);
-    let inner_w = card.width.saturating_sub(6);
-    let inner_h = card.height.saturating_sub(4);
-    let logo_rows = INLINE_INTRO_LOGO_ROWS as u16;
-    if inner_w < 12 || inner_h < logo_rows {
+    let (card, show_logo) = logo_card_layout(&lines, body);
+    if !show_logo {
         return None;
     }
+    let inner_h = card.height.saturating_sub(4);
+    let logo_rows = inner_h.clamp(INTRO_LOGO_MIN_ROWS, INTRO_LOGO_MAX_ROWS);
+    let top_pad = inner_h.saturating_sub(logo_rows) / 2;
     let col = card.x.saturating_add(4); // 0-based card.x + 1 border + 2 padding + 1 (1-based)
-    let row = card.y.saturating_add(3); // 0-based card.y + 1 border + 1 padding + 1 (1-based)
-    Some((col, row, inner_w, logo_rows))
+    let row = card.y.saturating_add(3).saturating_add(top_pad); // 0-based card.y + 1 border + 1 padding + 1 (1-based)
+    Some((col, row, INTRO_LOGO_SLOT_COLS, logo_rows))
 }
 
 fn render_onboarding(
@@ -313,16 +331,11 @@ fn render_onboarding(
             ];
             render_card(None, lines, p, area, frame);
         }
-        OnboardingScreen::CustodySetup => {
-            let mut lines = intro_logo_lines(inline_graphics, p);
-            lines.extend([
-                Line::from("Protect your local account database:"),
-                Line::from(""),
-                Line::from("p  Set an s05 password"),
-                Line::from("k  Continue without a password (desktop keyring)"),
-            ]);
+        OnboardingScreen::CustodySetup | OnboardingScreen::Welcome { .. } => {
             let title = format!("s05 v{version}");
-            render_card(Some(&title), lines, p, area, frame);
+            if let Some(lines) = onboarding_logo_card_lines(screen, p) {
+                render_logo_card(Some(&title), lines, inline_graphics, p, area, frame);
+            }
         }
         OnboardingScreen::PasswordSet { stage, .. } => {
             let label = if *stage == PasswordStage::Confirm {
@@ -344,36 +357,6 @@ fn render_onboarding(
                 prompt_line(String::new(), p),
             ];
             render_card(None, lines, p, area, frame);
-        }
-        OnboardingScreen::Welcome { selected } => {
-            let title = format!("s05 v{version}");
-            let items = [
-                "Create new account (c)",
-                "Link existing account (l)",
-                "Quit (q)",
-            ];
-            let mut lines = intro_logo_lines(inline_graphics, p);
-            lines.extend([
-                Line::from(Span::styled(
-                    "Unofficial terminal client for Session.",
-                    muted_style(p),
-                )),
-                Line::from(""),
-            ]);
-            for (idx, label) in items.iter().enumerate() {
-                if idx == *selected {
-                    lines.push(Line::from(vec![
-                        Span::styled("> ", green_style(p).add_modifier(Modifier::BOLD)),
-                        Span::styled((*label).to_string(), row_highlight_style(p)),
-                    ]));
-                } else {
-                    lines.push(Line::from(Span::styled(
-                        format!("  {label}"),
-                        message_style(p),
-                    )));
-                }
-            }
-            render_card(Some(&title), lines, p, area, frame);
         }
         OnboardingScreen::CreateName { input } => {
             let lines = vec![
@@ -595,12 +578,30 @@ mod tests {
             false,
         );
         assert_eq!(super::onboarding_logo_anchor(&welcome, area), None);
-        assert!(render_text(&welcome, 80, 24).contains("╭───  ╮"));
+        let fallback_text = render_text(&welcome, 80, 24);
+        assert!(fallback_text.contains("╭───────  ╮"));
+        assert!(fallback_text.contains("Unofficial terminal client for Session."));
 
         welcome.inline_graphics = true;
         let anchor = super::onboarding_logo_anchor(&welcome, area);
-        assert!(anchor.is_some());
-        assert!(!render_text(&welcome, 80, 24).contains("╭───  ╮"));
+        assert_eq!(anchor.map(|(_, _, cols, rows)| (cols, rows)), Some((11, 5)));
+        assert!(!render_text(&welcome, 80, 24).contains("╭───────  ╮"));
+
+        // Narrow terminals fall back cleanly to single-column without a side logo.
+        let narrow = ratatui::layout::Rect::new(0, 0, 44, 16);
+        assert_eq!(super::onboarding_logo_anchor(&welcome, narrow), None);
+
+        // CustodySetup has 4 text rows so its card & logo slot stay symmetrically 4 rows tall.
+        let mut custody = AppState::new(
+            AppMode::Onboarding(OnboardingScreen::CustodySetup),
+            Theme::Session,
+            false,
+        );
+        custody.inline_graphics = true;
+        assert_eq!(
+            super::onboarding_logo_anchor(&custody, area).map(|(_, _, cols, rows)| (cols, rows)),
+            Some((11, 4))
+        );
 
         welcome.modal = Some(Modal::QuitConfirm);
         assert_eq!(super::onboarding_logo_anchor(&welcome, area), None);

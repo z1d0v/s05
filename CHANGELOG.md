@@ -9,6 +9,7 @@
 ### Changed
 
 - **3-Hop Onion Zero (`3A`) brand icon:** updated `assets/s05-logo.svg`, `assets/s05-logo.png`, and the non-Kitty onboarding fallback to the square obsidian 3-hop concentric icon with a `#00F782` core.
+- **Two-column onboarding card:** placed the square `s05` emblem on the left side of the `Welcome` and `CustodySetup` cards with aligned text on the right (including concise `No password (desktop keyring)` copy) and a single-column fallback on narrow terminals.
 
 ### Fixed
 
