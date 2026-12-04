@@ -1,6 +1,6 @@
 [package]
 name = "sc-core"
-description = "Pure state machine, input-focus gate, and workspace domain logic for session-cli"
+description = "Pure state machine, input-focus gate, and workspace domain logic for s05"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

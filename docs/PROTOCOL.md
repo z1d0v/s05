@@ -2,7 +2,7 @@
 
 ## Helper Frame Protocol
 
-Communication between `session-cli` (`sc-client`) and `session-client` uses
+Communication between `s05` (`sc-client`) and `s05-client` uses
 length-prefixed JSON object frames over stdin/stdout:
 
 - **Header:** 4-byte unsigned big-endian payload length.
@@ -14,22 +14,22 @@ length-prefixed JSON object frames over stdin/stdout:
 
 ### Helper Spawn Contract
 
-`session-client` is spawned with:
-- `SESSION_CLIENT_SERVE=1`
-- `SESSION_CLIENT_DB=<absolute path to client.sqlite>`
-- `SESSION_CLIENT_SEED_FD=3` (16-byte raw account seed written to fd 3 and closed;
+`s05-client` is spawned with:
+- `S05_CLIENT_SERVE=1`
+- `S05_CLIENT_DB=<absolute path to client.sqlite>`
+- `S05_CLIENT_SEED_FD=3` (16-byte raw account seed written to fd 3 and closed;
   caller buffer zeroized immediately)
-- Optional: `SESSION_CLIENT_DISPLAY_NAME`, `SESSION_CLIENT_RENAME`, `SESSION_CLIENT_CACHE`
+- Optional: `S05_CLIENT_DISPLAY_NAME`, `S05_CLIENT_RENAME`, `S05_CLIENT_CACHE`
 - Never passes seeds, passphrases, or database keys in argv or environment variables.
 
-### Event Frames (`session-client` -> `session-cli`, key `e`)
+### Event Frames (`s05-client` -> `s05`, key `e`)
 
 `ready` (`proto: 1`), `conversations`, `messages`, `search_results`, `profile`,
 `name`, `nickname`, `convo`, `request`, `blocked`, `read`, `file`, `devices`,
 `contact`, `photo`, `image`, `ons`, `deleted`, `removed`, `reactions`, `react`,
 `progress`, `swarm`, `debug`, `bye`, `fatal`, `incoming`, `send`.
 
-### Command Frames (`session-cli` -> `session-client`, key `c`)
+### Command Frames (`s05` -> `s05-client`, key `c`)
 
 `list_conversations`, `get_messages`, `search`, `send`, `approve`, `block`,
 `forget`, `hide`, `convo`, `read`, `nickname`, `rename`, `reconcile`, `delete`,
@@ -40,14 +40,14 @@ length-prefixed JSON object frames over stdin/stdout:
 While the interactive TUI holds `store.lock`, it binds `store_dir/control.sock`
 with mode `0600` (rejecting symlinks on bind/connect, verifying peer effective
 UID via `SO_PEERCRED`, and bounding lines to 64 KiB) so scriptable CLI commands
-(`list`, `read`, `send`, `listen`, `whoami`) share the live `session-client`
+(`list`, `read`, `send`, `listen`, `whoami`) share the live `s05-client`
 session with identical JSON schemas and recipient-swarm delivery proofs.
 
 ### LiveClient Guarantees
 
 - **Push delivery:** Decoded helper events are pushed directly into the app
   event channel rather than polled on a timer.
-- **Death handling:** If `session-client` exits or rejects a frame, every
+- **Death handling:** If `s05-client` exits or rejects a frame, every
   in-flight send resolves `unknown` with the failure code.
 - **Restart backoff:** `1 s`, doubling up to `30 s`.
 - **Late callbacks:** 90-second wait deadline; late callbacks are ignored.

@@ -14,9 +14,9 @@ if [[ -z "$ws_ver" || "$ws_ver" != "$clog_ver" ]]; then
   exit 1
 fi
 
-expected="session-cli v${ws_ver}, unofficial Session CLI client, developed by z1d0v"
+expected="s05 v${ws_ver}, unofficial terminal client for Session, developed by z1d0v"
 if command -v cargo >/dev/null 2>&1; then
-  actual="$(cargo run --quiet --bin session-cli -- --version)"
+  actual="$(cargo run --quiet --bin s05 -- --version)"
   if [[ "$actual" != "$expected" ]]; then
     echo "preflight: --version mismatch" >&2
     echo "  expected: $expected" >&2

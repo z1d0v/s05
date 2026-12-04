@@ -18,7 +18,7 @@ use crate::control::{try_send_control, ControlRequest};
 
 const MAX_SEND_STDIN_BYTES: u64 = 256 * 1024;
 
-/// Resolve `--text` (including `-` from stdin) for `session-cli send`.
+/// Resolve `--text` (including `-` from stdin) for `s05 send`.
 pub fn read_send_text(arg: &str) -> Result<String, String> {
     if arg == "-" {
         let mut raw = String::new();
@@ -67,7 +67,7 @@ pub fn parse_chat_target(query: &str) -> Result<ChatTarget, String> {
     )
 }
 
-/// Resolve `query` on a live standalone `session-client` (with `self_session_id` for `"Note to Self"`).
+/// Resolve `query` on a live standalone `s05-client` (with `self_session_id` for `"Note to Self"`).
 pub async fn resolve_standalone_chat(
     client: &mut LiveClient,
     events: &mut mpsc::Receiver<HelperEvent>,
@@ -122,7 +122,7 @@ async fn resolve_ons_standalone(
             }
             Ok(Some(HelperEvent::Closed { reason })) => return Err(reason),
             Ok(Some(_)) => {}
-            Ok(None) => return Err("session-client closed unexpectedly.".to_string()),
+            Ok(None) => return Err("s05-client closed unexpectedly.".to_string()),
             Err(_) => return Err("Timed out looking up Session Username.".to_string()),
         }
     }

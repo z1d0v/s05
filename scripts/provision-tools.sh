@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "${0%/*}" && pwd)"
-TOOLS="${SESSION_CLI_TOOLS:-$ROOT/.tools}"
+TOOLS="${S05_TOOLS:-$ROOT/.tools}"
 DOWNLOADS="$ROOT/.cache/downloads"
 DEPS="$ROOT/.cache/deps"
 

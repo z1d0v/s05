@@ -1,4 +1,4 @@
-//! Mode-`0600` Unix domain control socket allowing `session-cli list|read|send`
+//! Mode-`0600` Unix domain control socket allowing `s05 list|read|send`
 //! to work seamlessly while the interactive TUI already holds `store.lock`.
 //!
 //! Security properties:

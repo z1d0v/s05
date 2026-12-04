@@ -126,7 +126,7 @@ fn long_header_notice_wraps_cleanly_at_80_100_120() {
         // Top outer breathing room row is blank above the navbar.
         assert!(lines[0].trim().is_empty(), "expected top margin at {width}");
         let header = &lines[1];
-        assert!(header.contains("session / Ada"), "width {width}: {header}");
+        assert!(header.contains("s05 / Ada"), "width {width}: {header}");
         assert!(header.contains("Online"), "width {width}: {header}");
         assert!(!header.contains("AdaA"), "notice touched title at {width}");
         let joined_header = lines
@@ -374,7 +374,7 @@ fn help_and_conversations_overlay_render_cleanly_at_80x24_100x30_120x40_all_them
             );
             assert!(hplain.contains("/ to search"));
             assert!(hplain.contains("[Profile]"));
-            assert!(hplain.contains("session-cli password"));
+            assert!(hplain.contains("s05 password"));
             assert!(!hplain.contains('◆'), "Help must not use diamond bullets");
             // Outer overlay halo clears 2 cols outside left/right border and 1 row above/below.
             let top_border = hlines.iter().position(|l| l.contains("Keyboard Shortcuts"));

@@ -1,4 +1,4 @@
-//! Length-prefixed JSON object framing shared with `session-client` and the
+//! Length-prefixed JSON object framing shared with `s05-client` and the
 //! holder socket (`src/client/frame.js` behavioral specification).
 
 use serde_json::{Map, Value};

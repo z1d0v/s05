@@ -1,7 +1,7 @@
 //! Contact action retry state machine (`0.5s -> 1.5s -> 4s`).
 //!
 //! Used for message-request accept (`approve`) and decline (`hide`/`forget`)
-//! when `session-client` restarts or returns a transient error mid-action.
+//! when `s05-client` restarts or returns a transient error mid-action.
 //! Stops after 1 initial attempt + 3 retries (4 total attempts) and never leaks
 //! internal error codes.
 

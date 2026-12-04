@@ -92,7 +92,7 @@ pub(crate) fn handle_action(
             GateKey::Enter => match stage {
                 PasswordStage::First => {
                     if input.is_empty() {
-                        *notice = Some("Enter a session-cli password.".to_string());
+                        *notice = Some("Enter an s05 password.".to_string());
                         return Vec::new();
                     }
                     *first = std::mem::replace(input, Zeroizing::new(String::new()));
@@ -123,7 +123,7 @@ pub(crate) fn handle_action(
             }
             GateKey::Enter => {
                 if input.is_empty() {
-                    *notice = Some("Enter your session-cli password.".to_string());
+                    *notice = Some("Enter your s05 password.".to_string());
                     return Vec::new();
                 }
                 let pass = std::mem::replace(input, Zeroizing::new(String::new()));

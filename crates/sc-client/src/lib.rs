@@ -1,4 +1,4 @@
-//! Native `session-client` helper framing, typed protocol, async push
+//! Native `s05-client` helper framing, typed protocol, async push
 //! `LiveClient`, and scripted `FakeClient` backend.
 
 pub mod fake;

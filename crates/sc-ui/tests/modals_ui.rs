@@ -118,7 +118,7 @@ fn note_to_self_label_wins_everywhere_and_modals_fit_80x24() {
     let mut st = AppState::new(AppMode::Workspace(Box::new(ws)), Theme::Muted, false);
     let lines = draw(&st, 100, 30);
     let plain = lines.join("\n");
-    assert!(plain.contains("session / Note to Self"));
+    assert!(plain.contains("s05 / Note to Self"));
     assert!(plain.contains("New message request"));
     assert!(!plain.contains(&me[..16]));
 

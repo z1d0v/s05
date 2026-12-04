@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verification suite (gates a-l for session-cli).
+# Verification suite (gates a-l for s05).
 #   scripts/verify.sh [<base-ref>]
 # Writes verify-out/verify-report.md and exits 0 only when all active gates pass.
 set -u
@@ -39,7 +39,7 @@ if cargo fmt --all -- --check > "$OUT/fmt.log" 2>&1 \
   && cargo clippy --workspace --all-targets -- -D warnings > "$OUT/clippy.log" 2>&1 \
   && cargo test -p sc-core -p sc-ui -p sc-store -p sc-cli > "$OUT/cargo-test.log" 2>&1 \
   && cargo test -p sc-client --lib >> "$OUT/cargo-test.log" 2>&1 \
-  && cargo test -p session-cli --bin session-cli --test cli_binary >> "$OUT/cargo-test.log" 2>&1 \
+  && cargo test -p s05 --bin s05 --test cli_binary >> "$OUT/cargo-test.log" 2>&1 \
   && cargo test --workspace --doc >> "$OUT/cargo-test.log" 2>&1; then
   if command -v cargo-deny >/dev/null 2>&1; then
     if cargo deny --offline check > "$OUT/deny.log" 2>&1 || cargo deny check > "$OUT/deny.log" 2>&1; then
@@ -57,7 +57,7 @@ else
 fi
 
 # Gate b: Source tarball archive with reproducible metadata
-TARBALL="$OUT/session-cli-src.tar.gz"
+TARBALL="$OUT/s05-src.tar.gz"
 if git rev-parse --verify HEAD >/dev/null 2>&1; then
   git archive HEAD -- . | gzip -n > "$TARBALL"
   sha="$(sha256sum "$TARBALL" | awk '{print $1}')"
@@ -81,11 +81,11 @@ else
   gate "c. delta test check" SKIP "no base-ref provided"
 fi
 
-# Locate built session-cli + session-client binaries for gates d & e
-CLI_BIN="$ROOT/target/debug/session-cli"
-HELPER_BIN="${SESSION_CLIENT_BIN:-$ROOT/native/.local/bin/session-client}"
+# Locate built s05 + s05-client binaries for gates d & e
+CLI_BIN="$ROOT/target/debug/s05"
+HELPER_BIN="${S05_CLIENT_BIN:-$ROOT/native/.local/bin/s05-client}"
 if [[ ! -x "$CLI_BIN" ]]; then
-  cargo build --bin session-cli > "$OUT/build-bin.log" 2>&1 || true
+  cargo build --bin s05 > "$OUT/build-bin.log" 2>&1 || true
 fi
 
 # Gate d: Clean install (disposable prefix, helper in libexec off PATH, never auto-launches TUI)
@@ -93,11 +93,11 @@ INSTALL_PREFIX="$OUT/install-prefix"
 if [[ -x "$CLI_BIN" && -x "$HELPER_BIN" ]] \
   && bash "$ROOT/scripts/install.sh" --dry-run > "$OUT/install.log" 2>&1 \
   && bash "$ROOT/scripts/install.sh" --prefix "$INSTALL_PREFIX" --cli-bin "$CLI_BIN" --helper-bin "$HELPER_BIN" >> "$OUT/install.log" 2>&1 \
-  && "$INSTALL_PREFIX/bin/session-cli" --version >> "$OUT/install.log" 2>&1 \
-  && "$INSTALL_PREFIX/bin/session-cli" --help > /dev/null 2>&1 \
-  && [[ -x "$INSTALL_PREFIX/libexec/session-cli/session-client" ]] \
-  && [[ -f "$INSTALL_PREFIX/share/icons/hicolor/scalable/apps/session-cli.svg" ]] \
-  && [[ ! -e "$INSTALL_PREFIX/bin/session-client" ]]; then
+  && "$INSTALL_PREFIX/bin/s05" --version >> "$OUT/install.log" 2>&1 \
+  && "$INSTALL_PREFIX/bin/s05" --help > /dev/null 2>&1 \
+  && [[ -x "$INSTALL_PREFIX/libexec/s05/s05-client" ]] \
+  && [[ -f "$INSTALL_PREFIX/share/icons/hicolor/scalable/apps/s05.svg" ]] \
+  && [[ ! -e "$INSTALL_PREFIX/bin/s05-client" ]]; then
   gate "d. clean install" PASS "dry-run, disposable install (bin + libexec), --version, and --help passed"
 else
   gate "d. clean install" FAIL "see verify-out/install.log"
@@ -107,24 +107,24 @@ fi
 UPGRADE_PREFIX="$OUT/upgrade-prefix"
 FRESH_FAIL_PREFIX="$OUT/fresh-fail-prefix"
 mkdir -p "$UPGRADE_PREFIX/bin"
-cat > "$UPGRADE_PREFIX/bin/session-cli" <<'EOF'
+cat > "$UPGRADE_PREFIX/bin/s05" <<'EOF'
 #!/usr/bin/env bash
 echo "sentinel-v0"
 EOF
-chmod 0755 "$UPGRADE_PREFIX/bin/session-cli"
-sentinel_sha="$(sha256sum "$UPGRADE_PREFIX/bin/session-cli" | awk '{print $1}')"
+chmod 0755 "$UPGRADE_PREFIX/bin/s05"
+sentinel_sha="$(sha256sum "$UPGRADE_PREFIX/bin/s05" | awk '{print $1}')"
 if [[ -x "$CLI_BIN" && -x "$HELPER_BIN" ]] \
   && ! bash "$ROOT/scripts/install.sh" --prefix "$FRESH_FAIL_PREFIX" --cli-bin "$CLI_BIN" --helper-bin "$HELPER_BIN" --simulate-failure > "$OUT/upgrade.log" 2>&1 \
-  && [[ ! -e "$FRESH_FAIL_PREFIX/bin/session-cli" && ! -e "$FRESH_FAIL_PREFIX/libexec/session-cli/session-client" && ! -d "$FRESH_FAIL_PREFIX/bin" && ! -d "$FRESH_FAIL_PREFIX/libexec" ]] \
+  && [[ ! -e "$FRESH_FAIL_PREFIX/bin/s05" && ! -e "$FRESH_FAIL_PREFIX/libexec/s05/s05-client" && ! -d "$FRESH_FAIL_PREFIX/bin" && ! -d "$FRESH_FAIL_PREFIX/libexec" ]] \
   && ! bash "$ROOT/scripts/install.sh" --prefix "$UPGRADE_PREFIX" --cli-bin "$CLI_BIN" --helper-bin "$HELPER_BIN" --simulate-failure >> "$OUT/upgrade.log" 2>&1 \
-  && [[ "$(sha256sum "$UPGRADE_PREFIX/bin/session-cli" | awk '{print $1}')" == "$sentinel_sha" ]] \
-  && [[ "$("$UPGRADE_PREFIX/bin/session-cli")" == "sentinel-v0" ]] \
-  && [[ ! -e "$UPGRADE_PREFIX/libexec/session-cli/session-client" ]] \
-  && [[ -z "$(find "$UPGRADE_PREFIX/bin" -maxdepth 1 -name '.session-cli-*')" ]] \
+  && [[ "$(sha256sum "$UPGRADE_PREFIX/bin/s05" | awk '{print $1}')" == "$sentinel_sha" ]] \
+  && [[ "$("$UPGRADE_PREFIX/bin/s05")" == "sentinel-v0" ]] \
+  && [[ ! -e "$UPGRADE_PREFIX/libexec/s05/s05-client" ]] \
+  && [[ -z "$(find "$UPGRADE_PREFIX/bin" -maxdepth 1 -name '.s05-*')" ]] \
   && bash "$ROOT/scripts/install.sh" --prefix "$UPGRADE_PREFIX" --cli-bin "$CLI_BIN" --helper-bin "$HELPER_BIN" >> "$OUT/upgrade.log" 2>&1 \
-  && "$UPGRADE_PREFIX/bin/session-cli" --version >> "$OUT/upgrade.log" 2>&1 \
-  && [[ -x "$UPGRADE_PREFIX/libexec/session-cli/session-client" ]] \
-  && [[ ! -e "$UPGRADE_PREFIX/bin/session-client" ]]; then
+  && "$UPGRADE_PREFIX/bin/s05" --version >> "$OUT/upgrade.log" 2>&1 \
+  && [[ -x "$UPGRADE_PREFIX/libexec/s05/s05-client" ]] \
+  && [[ ! -e "$UPGRADE_PREFIX/bin/s05-client" ]]; then
   gate "e. upgrade and rollback" PASS "fresh-fail rollback, sentinel-v0 rollback (exact hash), and real upgrade passed"
 else
   gate "e. upgrade and rollback" FAIL "see verify-out/upgrade.log"
@@ -133,12 +133,12 @@ fi
 # Gate f: Native helper frame round-trip integration test
 if [[ -x "$HELPER_BIN" ]]; then
   if cargo test -p sc-client --test helper_roundtrip > "$OUT/helper-roundtrip.log" 2>&1; then
-    gate "f. helper round-trip" PASS "session-client fd3 + frame round-trip passed"
+    gate "f. helper round-trip" PASS "s05-client fd3 + frame round-trip passed"
   else
     gate "f. helper round-trip" FAIL "see verify-out/helper-roundtrip.log"
   fi
 else
-  gate "f. helper round-trip" FAIL "native/.local/bin/session-client not built"
+  gate "f. helper round-trip" FAIL "native/.local/bin/s05-client not built"
 fi
 
 # Gate g: pin and version
@@ -172,7 +172,7 @@ else
 fi
 
 # Gate j: End-to-end PTY & live control.sock suite
-if cargo test -p session-cli --test pty_smoke --test e2e_pty > "$OUT/pty.log" 2>&1; then
+if cargo test -p s05 --test pty_smoke --test e2e_pty > "$OUT/pty.log" 2>&1; then
   gate "j. PTY and control.sock" PASS "80x24 smoke, passphrase silent entry, resize, live CLI control.sock, and lock exit passed"
 else
   gate "j. PTY and control.sock" FAIL "see verify-out/pty.log"

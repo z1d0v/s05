@@ -1,7 +1,7 @@
 //! Private `0700`/`0600` voice-note capture and cleanup.
 //!
-//! Stores active recordings in an absolute `$XDG_RUNTIME_DIR/session-cli/voice`
-//! (falling back to `$XDG_CACHE_HOME/session-cli/voice`), never in shared `/tmp`.
+//! Stores active recordings in an absolute `$XDG_RUNTIME_DIR/s05/voice`
+//! (falling back to `$XDG_CACHE_HOME/s05/voice`), never in shared `/tmp`.
 //! Uses `ffmpeg` with piped stdin (`q\n` for clean MP4 moov flush) on the
 //! `tokio` runtime so it never blocks the UI loop.
 
@@ -37,11 +37,11 @@ pub fn voice_directory(
         p.is_absolute().then_some(p)
     };
     let root = abs(xdg_runtime_dir)
-        .map(|p| p.join("session-cli"))
+        .map(|p| p.join("s05"))
         .unwrap_or_else(|| {
             abs(xdg_cache_home)
                 .unwrap_or_else(|| home.join(".cache"))
-                .join("session-cli")
+                .join("s05")
         });
     root.join("voice")
 }
@@ -58,7 +58,7 @@ pub fn default_voice_directory() -> PathBuf {
     )
 }
 
-/// Ensure the voice recording directory (and its `session-cli` parent) exists,
+/// Ensure the voice recording directory (and its `s05` parent) exists,
 /// is not a symlink, and has mode `0700`.
 pub fn prepare_voice_directory(dir: &Path) -> std::io::Result<()> {
     if let Some(parent) = dir.parent() {
@@ -81,7 +81,7 @@ pub fn prepare_voice_directory(dir: &Path) -> std::io::Result<()> {
     }
     fs::create_dir_all(dir)?;
     if let Some(parent) = dir.parent() {
-        if parent.file_name().and_then(|s| s.to_str()) == Some("session-cli") {
+        if parent.file_name().and_then(|s| s.to_str()) == Some("s05") {
             let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
         }
     }
@@ -284,12 +284,12 @@ mod tests {
 
         // Absolute XDG_RUNTIME_DIR wins.
         let v_run = voice_directory(&root, run.to_str(), cache.to_str());
-        assert_eq!(v_run, run.join("session-cli").join("voice"));
+        assert_eq!(v_run, run.join("s05").join("voice"));
 
         // Relative XDG_RUNTIME_DIR is ignored in favor of XDG_CACHE_HOME.
         let v_cache = voice_directory(&root, Some("relative/run"), cache.to_str());
-        assert_eq!(v_cache, cache.join("session-cli").join("voice"));
-        assert!(v_cache.to_string_lossy().contains("session-cli"));
+        assert_eq!(v_cache, cache.join("s05").join("voice"));
+        assert!(v_cache.to_string_lossy().contains("s05"));
 
         // Mode 0700 directory + stale voice file cleanup leaving other files intact.
         assert!(prepare_voice_directory(&v_run).is_ok());

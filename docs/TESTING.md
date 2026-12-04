@@ -23,8 +23,8 @@ and temporary `HOME` values are used for every store and helper test.
 
 ## Native Helper Round-Trip Tests
 
-When `native/.local/bin/session-client` is built (or `SESSION_CLIENT_BIN` points
-to it), `cargo test -p sc-client --test helper_roundtrip` spawns `session-client`
+When `native/.local/bin/s05-client` is built (or `S05_CLIENT_BIN` points
+to it), `cargo test -p sc-client --test helper_roundtrip` spawns `s05-client`
 with a disposable store, passes a synthetic 16-byte seed strictly over fd 3,
 and verifies `ready`, `list_conversations`, `get_messages`, `lookup`, `search`,
 and `shutdown` -> `bye`.

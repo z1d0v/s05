@@ -6,7 +6,7 @@ Please do not open public issues for security vulnerabilities.
 Report vulnerabilities privately to the repository maintainer (`z1d0v`) using
 GitHub Private Security Advisories:
 
-- `https://github.com/z1d0v/session-cli/security/advisories/new`
+- `https://github.com/z1d0v/s05/security/advisories/new`
 
 Include:
 - A clear description of the issue and affected component
@@ -23,7 +23,7 @@ Include:
 - Terminal escape-sequence injection via untrusted messages, names, or file names
 - Protocol safety invariants: onion-only routing, no unintended swarm deletion,
   no automatic resend of unknown sends, and recipient-swarm delivery truth
-- Native helper (`session-client`) framing, fd 3 seed passing, and patch integrity
+- Native helper (`s05-client`) framing, fd 3 seed passing, and patch integrity
 
 ## Security Architecture
 
@@ -41,8 +41,8 @@ Include:
   DH-encrypted session), or ephemeral `--mode memory`.
 - **Secret isolation:** Passwords, keys, and seeds are never accepted via argv
   or environment variables. Password prompts never echo characters or `*`. The
-  16-byte account seed is handed to `session-client` strictly over file
-  descriptor 3 (`SESSION_CLIENT_SEED_FD=3`).
+  16-byte account seed is handed to `s05-client` strictly over file
+  descriptor 3 (`S05_CLIENT_SEED_FD=3`).
 - **Control socket (`control.sock`):** Bound mode `0600` inside the owned
   `0700` store directory only while `store.lock` is held, rejecting symlinks
   and verifying peer effective UID via `SO_PEERCRED`.

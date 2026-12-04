@@ -40,7 +40,7 @@ pub(crate) fn render_password_prompt_card(
                     }
                 })
                 .collect();
-            render_card(Some("session-cli password"), lines, p, area, frame);
+            render_card(Some("s05 password"), lines, p, area, frame);
         }
         PasswordPrompt::Current { removing, .. } => {
             let heading = if *removing {
@@ -56,7 +56,7 @@ pub(crate) fn render_password_prompt_card(
                     green_style(p).add_modifier(Modifier::BOLD),
                 )),
             ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
+            render_card(Some("s05 password"), lines, p, area, frame);
         }
         PasswordPrompt::NewFirst { .. } => {
             let lines = vec![
@@ -67,7 +67,7 @@ pub(crate) fn render_password_prompt_card(
                     green_style(p).add_modifier(Modifier::BOLD),
                 )),
             ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
+            render_card(Some("s05 password"), lines, p, area, frame);
         }
         PasswordPrompt::NewConfirm { .. } => {
             let lines = vec![
@@ -78,7 +78,7 @@ pub(crate) fn render_password_prompt_card(
                     green_style(p).add_modifier(Modifier::BOLD),
                 )),
             ];
-            render_card(Some("session-cli password"), lines, p, area, frame);
+            render_card(Some("s05 password"), lines, p, area, frame);
         }
     }
 }

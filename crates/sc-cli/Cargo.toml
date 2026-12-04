@@ -1,6 +1,6 @@
 [package]
 name = "sc-cli"
-description = "CLI argument parsing, help pages, and exit-code classification for session-cli"
+description = "CLI argument parsing, help pages, and exit-code classification for s05"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

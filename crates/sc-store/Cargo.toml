@@ -1,6 +1,6 @@
 [package]
 name = "sc-store"
-description = "Encrypted SQLCipher custody, Argon2id/XChaCha20 key wrapping, Secret Service keyring, and mnemonic derivation for session-cli"
+description = "Encrypted SQLCipher custody, Argon2id/XChaCha20 key wrapping, Secret Service keyring, and mnemonic derivation for s05"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

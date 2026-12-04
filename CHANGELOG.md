@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.8] - 2026-12-04
+
+### Changed
+
+- **Renamed project to `s05`:** renamed the binary (`s05`), internal native helper (`s05-client`), packages (`s05` / `s05-bin`), desktop entry (`s05.desktop`), XDG paths (`~/.local/share/s05/store`, `~/.config/s05`, `~/.cache/s05`), and Linux keyring application attribute (`s05`) to avoid colliding with the Session team's own upcoming `session-cli`.
+- **New `> s05_` logo:** replaced the vector SVG and inline terminal PNG welcome logo (`assets/s05-logo.svg`, `assets/s05-logo.png`).
+
 ## [0.9.7] - 2026-12-02
 
 ### Added
@@ -85,11 +92,12 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
-[0.9.7]: https://github.com/z1d0v/session-cli/compare/v0.9.6...v0.9.7
-[0.9.6]: https://github.com/z1d0v/session-cli/compare/v0.9.5...v0.9.6
-[0.9.5]: https://github.com/z1d0v/session-cli/compare/v0.9.4...v0.9.5
-[0.9.4]: https://github.com/z1d0v/session-cli/compare/v0.9.3...v0.9.4
-[0.9.3]: https://github.com/z1d0v/session-cli/compare/v0.9.2...v0.9.3
-[0.9.2]: https://github.com/z1d0v/session-cli/compare/v0.9.1...v0.9.2
-[0.9.1]: https://github.com/z1d0v/session-cli/compare/v0.9.0...v0.9.1
-[0.9.0]: https://github.com/z1d0v/session-cli/releases/tag/v0.9.0
+[0.9.8]: https://github.com/z1d0v/s05/compare/v0.9.7...v0.9.8
+[0.9.7]: https://github.com/z1d0v/s05/compare/v0.9.6...v0.9.7
+[0.9.6]: https://github.com/z1d0v/s05/compare/v0.9.5...v0.9.6
+[0.9.5]: https://github.com/z1d0v/s05/compare/v0.9.4...v0.9.5
+[0.9.4]: https://github.com/z1d0v/s05/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/z1d0v/s05/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/z1d0v/s05/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/z1d0v/s05/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/z1d0v/s05/releases/tag/v0.9.0

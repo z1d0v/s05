@@ -1,8 +1,8 @@
 # CLI Reference
 
-`session-cli` includes a non-interactive JSON CLI for scripts and automation.
+`s05` includes a non-interactive JSON CLI for scripts and automation.
 All headless commands use the default account store
-(`~/.local/share/session-cli/store`, or `$XDG_DATA_HOME/session-cli/store`)
+(`~/.local/share/s05/store`, or `$XDG_DATA_HOME/s05/store`)
 unless `--store /abs/path` is passed to target a specific store.
 
 When `stdout` is a terminal, JSON is pretty-printed. When `stdout` is piped,
@@ -23,7 +23,7 @@ object per line as NDJSON).
 
 | Option | Values | Description |
 | --- | --- | --- |
-| `--store PATH` | absolute path | Account store directory (default: `~/.local/share/session-cli/store`) |
+| `--store PATH` | absolute path | Account store directory (default: `~/.local/share/s05/store`) |
 | `--theme NAME` | `session`, `muted`, `adaptive` | Override UI theme |
 | `--color MODE` | `auto`, `ansi`, `truecolor`, `never` | Terminal color mode |
 | `--no-color` | flag | Disable colors |
@@ -54,7 +54,7 @@ Session network automatically when running standalone (shows a transient
 `Syncing...` status on stderr when stderr is a terminal).
 
 ```bash
-session-cli [--store /abs/path] list [--unread] [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] list [--unread] [--password-stdin | --password-file PATH]
 ```
 
 Pass `--unread` to return only conversations with `unread > 0`.
@@ -96,7 +96,7 @@ Returns up to 50 messages by default (`--limit 1..=200`). Exits `1` if the
 conversation does not exist or the ONS username cannot be resolved.
 
 ```bash
-session-cli [--store /abs/path] read --chat TARGET [--unread] [--limit N] [--since ID] [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] read --chat TARGET [--unread] [--limit N] [--since ID] [--password-stdin | --password-file PATH]
 ```
 
 Pass `--unread` to return only unread incoming messages (still marks the
@@ -135,9 +135,9 @@ from stdin (strips at most one trailing newline; combine with `--password-file`
 if the store is password protected).
 
 ```bash
-session-cli [--store /abs/path] send --chat TARGET --text "Hello"
-session-cli [--store /abs/path] send --chat TARGET --file /path/to/file.png [--text "Caption"]
-printf 'Line 1\nLine 2\n' | session-cli [--store /abs/path] send --chat TARGET --text -
+s05 [--store /abs/path] send --chat TARGET --text "Hello"
+s05 [--store /abs/path] send --chat TARGET --file /path/to/file.png [--text "Caption"]
+printf 'Line 1\nLine 2\n' | s05 [--store /abs/path] send --chat TARGET --text -
 ```
 
 ```json
@@ -158,7 +158,7 @@ Stream incoming messages in real time as newline-delimited JSON (one compact
 JSON object per line). Only emits messages arriving after `listen` starts.
 
 ```bash
-session-cli [--store /abs/path] listen [--chat TARGET] [--once] [--timeout SECS] [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] listen [--chat TARGET] [--once] [--timeout SECS] [--password-stdin | --password-file PATH]
 ```
 
 ```json
@@ -171,7 +171,7 @@ Print the active account's Session Account ID, display name, custody mode, and
 store path.
 
 ```bash
-session-cli [--store /abs/path] whoami [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] whoami [--password-stdin | --password-file PATH]
 ```
 
 ```json
@@ -189,7 +189,7 @@ session-cli [--store /abs/path] whoami [--password-stdin | --password-file PATH]
 List Protocol v2 linked devices for the active account as JSON.
 
 ```bash
-session-cli [--store /abs/path] devices [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] devices [--password-stdin | --password-file PATH]
 ```
 
 ```json
@@ -200,7 +200,7 @@ session-cli [--store /abs/path] devices [--password-stdin | --password-file PATH
       "id": "...",
       "type": "c",
       "description": "workstation",
-      "version": "0.9.7",
+      "version": "0.9.8",
       "current": true,
       "state": "registered",
       "timestamp": 1730000000
@@ -215,7 +215,7 @@ Inspect or update the active account's display name (`--name`) and profile
 picture (`--photo PATH`, PNG/JPEG/WebP/GIF up to 4 MB, or `--remove-photo`).
 
 ```bash
-session-cli [--store /abs/path] profile [--name NAME] [--photo PATH | --remove-photo] [--password-stdin | --password-file PATH]
+s05 [--store /abs/path] profile [--name NAME] [--photo PATH | --remove-photo] [--password-stdin | --password-file PATH]
 ```
 
 ```json
@@ -232,7 +232,7 @@ session-cli [--store /abs/path] profile [--name NAME] [--photo PATH | --remove-p
 ### `create`
 
 Create a new account in a fresh store directory (defaulting to
-`~/.local/share/session-cli/store` unless `--store` is given) without touching
+`~/.local/share/s05/store` unless `--store` is given) without touching
 or overwriting any existing store (exits `1` if a store already exists there).
 
 > **Security note:** By default, the 13-word recovery phrase is hidden from
@@ -244,7 +244,7 @@ or overwriting any existing store (exits `1` if a store already exists there).
 > explicitly want `"recoveryPhrase"` printed in stdout JSON.
 
 ```bash
-session-cli [--store /abs/path] create --name "Ada" [--mode keyring|passphrase] [--password-stdin | --password-file PATH] [--phrase-file PATH | --phrase-fd N | --show-phrase]
+s05 [--store /abs/path] create --name "Ada" [--mode keyring|passphrase] [--password-stdin | --password-file PATH] [--phrase-file PATH | --phrase-fd N | --show-phrase]
 ```
 
 ```json
@@ -265,13 +265,13 @@ session-cli [--store /abs/path] create --name "Ada" [--mode keyring|passphrase] 
 ### `link`
 
 Link an existing account into a fresh store directory (defaulting to
-`~/.local/share/session-cli/store` unless `--store` is given; never overwrites
+`~/.local/share/s05/store` unless `--store` is given; never overwrites
 an existing store). Reads the 13-word recovery phrase from stdin line 1 (and
 the new store password from line 2 when using `--mode passphrase --password-stdin`,
 or from `--password-file PATH`).
 
 ```bash
-printf '%s\n' "word1 ... word13" | session-cli [--store /abs/path] link [--name "Ada"] [--mode keyring|passphrase] [--password-stdin | --password-file PATH]
+printf '%s\n' "word1 ... word13" | s05 [--store /abs/path] link [--name "Ada"] [--mode keyring|passphrase] [--password-stdin | --password-file PATH]
 ```
 
 ```json

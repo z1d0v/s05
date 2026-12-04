@@ -1,4 +1,4 @@
-//! Top-level application state machine for `session-cli`.
+//! Top-level application state machine for `s05`.
 //!
 //! Owns `AppState`, `AppMode`, `Modal`, `InputEvent`, `Effect`, and top-level
 //! event routing (`update`). Mode-specific transitions live in `onboarding`,
@@ -287,7 +287,7 @@ impl AppState {
         }
     }
 
-    /// Header page segment after `session / `.
+    /// Header page segment after `s05 / `.
     pub fn page_title(&self) -> String {
         match &self.modal {
             Some(Modal::Help { .. }) => return "help".to_string(),

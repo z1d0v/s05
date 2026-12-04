@@ -5,7 +5,7 @@
 //! - Missing store, locked store, failed command, or `unknown` send exits `1`.
 //! - Connects to a running TUI via mode-`0600` `control.sock` when available;
 //!   otherwise opens the store, syncs with the network for `list`/`read`, and
-//!   runs through `session-client` directly.
+//!   runs through `s05-client` directly.
 
 use std::path::Path;
 use std::time::Duration;
@@ -195,7 +195,7 @@ async fn execute_standalone(
 
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
-        return err_response("session-client binary not found.");
+        return err_response("s05-client binary not found.");
     };
 
     let cfg = LiveClientConfig {
@@ -222,7 +222,7 @@ async fn execute_standalone(
                     let _ = client.shutdown().await;
                     let _ = store.lock();
                     return err_response(format!(
-                        "Incompatible session-client protocol version {proto} (expected {PROTOCOL_VERSION})."
+                        "Incompatible s05-client protocol version {proto} (expected {PROTOCOL_VERSION})."
                     ));
                 }
                 break;
@@ -236,7 +236,7 @@ async fn execute_standalone(
             Ok(None) | Err(_) => {
                 let _ = client.shutdown().await;
                 let _ = store.lock();
-                return err_response("Timed out waiting for session-client.");
+                return err_response("Timed out waiting for s05-client.");
             }
         }
     }
@@ -303,7 +303,7 @@ async fn run_helper_request(
                     }
                     Ok(Some(HelperEvent::Closed { reason })) => return err_response(reason),
                     Ok(Some(_)) => {}
-                    Ok(None) => return err_response("session-client closed unexpectedly."),
+                    Ok(None) => return err_response("s05-client closed unexpectedly."),
                     Err(_) => return err_response("Timed out listing conversations."),
                 }
             }
@@ -389,7 +389,7 @@ async fn run_helper_request(
                     }
                     Ok(Some(HelperEvent::Closed { reason })) => return err_response(reason),
                     Ok(Some(_)) => {}
-                    Ok(None) => return err_response("session-client closed unexpectedly."),
+                    Ok(None) => return err_response("s05-client closed unexpectedly."),
                     Err(_) => return err_response("Timed out reading messages."),
                 }
             }

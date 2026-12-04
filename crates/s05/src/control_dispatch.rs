@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use crate::control::{err_response, ControlRequest, ControlResponse};
 use crate::effects::EffectRunner;
 
-/// Kind of in-flight live control request waiting for a `session-client` reply.
+/// Kind of in-flight live control request waiting for a `s05-client` reply.
 #[derive(Debug)]
 pub enum PendingControlKind {
     List { unread: bool },
@@ -34,7 +34,7 @@ pub struct PendingControl {
     pub deadline: Instant,
 }
 
-/// Forward CLI `list`, `read`, `send`, and `whoami` asynchronously through `session-client`
+/// Forward CLI `list`, `read`, `send`, and `whoami` asynchronously through `s05-client`
 /// so schemas and recipient-swarm delivery proofs match standalone mode 100%.
 pub async fn dispatch_live_control(
     state: &AppState,
@@ -45,11 +45,11 @@ pub async fn dispatch_live_control(
     reply: oneshot::Sender<ControlResponse>,
 ) {
     if state.workspace().is_none() {
-        let _ = reply.send(err_response("Locked. Run session-cli to unlock."));
+        let _ = reply.send(err_response("Locked. Run s05 to unlock."));
         return;
     }
     if !helper_ready || !runner.has_live_client() {
-        let _ = reply.send(err_response("session-client is not ready yet."));
+        let _ = reply.send(err_response("s05-client is not ready yet."));
         return;
     }
 

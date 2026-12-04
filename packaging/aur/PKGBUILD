@@ -1,10 +1,10 @@
 # Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
-pkgname=session-cli
-pkgver=0.9.7
+pkgname=s05
+pkgver=0.9.8
 pkgrel=1
 pkgdesc="Unofficial keyboard-first terminal client for Session"
 arch=('x86_64')
-url="https://github.com/z1d0v/session-cli"
+url="https://github.com/z1d0v/s05"
 license=('GPL-3.0-or-later')
 depends=('gcc-libs' 'glibc' 'openssl')
 makedepends=(
@@ -33,7 +33,7 @@ source=(
   "${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
   "libsession::git+https://github.com/session-foundation/libsession.git#commit=${_libsession_commit}"
 )
-# Replace the first checksum with `updpkgsums` after tagging v0.9.7 on GitHub.
+# Replace the first checksum with `updpkgsums` after tagging v0.9.8 on GitHub.
 # See packaging/aur/README.md for offline native dependency staging before AUR upload.
 sha256sums=(
   'SKIP'
@@ -54,7 +54,7 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   LIBSESSION_SRC="${srcdir}/libsession" bash scripts/build-native.sh
-  cargo build --frozen --release --bin session-cli
+  cargo build --frozen --release --bin s05
 }
 
 check() {
@@ -63,15 +63,15 @@ check() {
   export CARGO_TARGET_DIR=target
   cargo test --frozen -p sc-core -p sc-ui -p sc-store -p sc-cli
   cargo test --frozen -p sc-client --lib
-  cargo test --frozen -p session-cli --bin session-cli --test cli_binary
+  cargo test --frozen -p s05 --bin s05 --test cli_binary
 }
 
 package() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  install -Dm755 "target/release/session-cli" "${pkgdir}/usr/bin/session-cli"
-  install -Dm755 "native/.local/bin/session-client" "${pkgdir}/usr/lib/session-cli/session-client"
-  install -Dm644 "assets/session-cli-logo.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/session-cli.svg"
-  install -Dm644 "assets/session-cli.desktop" "${pkgdir}/usr/share/applications/session-cli.desktop"
+  install -Dm755 "target/release/s05" "${pkgdir}/usr/bin/s05"
+  install -Dm755 "native/.local/bin/s05-client" "${pkgdir}/usr/lib/s05/s05-client"
+  install -Dm644 "assets/s05-logo.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/s05.svg"
+  install -Dm644 "assets/s05.desktop" "${pkgdir}/usr/share/applications/s05.desktop"
   install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 "NOTICE" "${pkgdir}/usr/share/doc/${pkgname}/NOTICE"
   install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"

@@ -12,7 +12,7 @@
    12 rows), generous inner padding (`2` cols horizontal, `1` row vertical), a
    matching cleared outer halo, and dimmed workspace backdrop while keeping the
    top navbar, modal border, and bottom shortcut footer crisp.
-3. **Header:** `session / <page>` (e.g. `session / Note to Self`) with
+3. **Header:** `s05 / <page>` (e.g. `s05 / Note to Self`) with
    right-aligned `● Online` / `○ Offline` indicator, persistent inbox alerts
    (`New message request`, `Unread messages (N)`), and 5-second transient
    single-sentence notices. Inside a chat, the `New` unread divider clears
@@ -45,7 +45,7 @@
 ## Keybindings
 
 Plain letters act when not typing; `Ctrl` combos and `F1` work while typing.
-Press `?` (or `F1` while typing) inside `session-cli` for the searchable
+Press `?` (or `F1` while typing) inside `s05` for the searchable
 shortcuts panel.
 
 | Key | Action |

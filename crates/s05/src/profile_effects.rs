@@ -398,7 +398,7 @@ pub async fn finish_account_network_delete(
     true
 }
 
-/// Mark a chat read after a live control-socket `session-cli read`, and send a peer
+/// Mark a chat read after a live control-socket `s05 read`, and send a peer
 /// read receipt when Read Receipts are enabled and the conversation is eligible.
 pub async fn finish_cli_read(
     runner: &mut EffectRunner,

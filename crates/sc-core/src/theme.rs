@@ -1,4 +1,4 @@
-//! Single owner of color theme selection across `sc-core`, `sc-ui`, and `session-cli`.
+//! Single owner of color theme selection across `sc-core`, `sc-ui`, and `s05`.
 
 /// Supported color themes, cycled via `t` / `Ctrl-t`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

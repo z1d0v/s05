@@ -6,18 +6,18 @@ members = [
   "crates/sc-store",
   "crates/sc-client",
   "crates/sc-cli",
-  "crates/session-cli",
+  "crates/s05",
 ]
 
 [workspace.package]
-version = "0.9.7"
+version = "0.9.8"
 edition = "2021"
 rust-version = "1.89"
 authors = ["z1d0v"]
 license = "GPL-3.0-or-later"
 description = "Unofficial keyboard-first terminal client and JSON CLI for Session"
-homepage = "https://github.com/z1d0v/session-cli#readme"
-repository = "https://github.com/z1d0v/session-cli"
+homepage = "https://github.com/z1d0v/s05#readme"
+repository = "https://github.com/z1d0v/s05"
 readme = "README.md"
 keywords = ["session", "tui", "cli", "messenger", "privacy"]
 categories = ["command-line-utilities", "command-line-interface"]

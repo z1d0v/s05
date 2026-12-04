@@ -2,7 +2,7 @@
 //!
 //! Never erases `~/.config/Session`, `Session Desktop`, `session.db`, system
 //! roots, `$HOME`, symlinks (even with trailing `/`), or any directory lacking
-//! `.session-cli-owned`. Deletes `.session-cli-owned` last so failures can retry.
+//! `.s05-owned`. Deletes `.s05-owned` last so failures can retry.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ fn is_too_broad(real_path: &Path) -> bool {
 }
 
 /// Verify that `root` is a real, non-symlink, app-owned directory (containing
-/// `.session-cli-owned`) safe to erase. Returns `Ok(Some(real_path))` when
+/// `.s05-owned`) safe to erase. Returns `Ok(Some(real_path))` when
 /// erasable, `Ok(None)` if `root` does not exist.
 pub fn verify_owned_store(root: &Path) -> Result<Option<(PathBuf, PathBuf)>, EraseError> {
     let clean = strip_trailing_slashes(root);
@@ -100,7 +100,7 @@ pub fn verify_owned_store(root: &Path) -> Result<Option<(PathBuf, PathBuf)>, Era
 
 /// Delete all children inside an app-owned store directory.
 /// Symlinks are unlinked without following their targets.
-/// `.session-cli-owned` is deleted last so partial failures remain retryable.
+/// `.s05-owned` is deleted last so partial failures remain retryable.
 pub fn erase_owned_store(root: &Path) -> Result<bool, EraseError> {
     let Some((clean, root_real)) = verify_owned_store(root)? else {
         return Ok(false);
@@ -174,7 +174,7 @@ mod tests {
         let _ = fs::write(dir.join("db.sqlite"), b"data");
         assert_eq!(erase_owned_store(&dir), Err(EraseError::NotOwned));
 
-        let _ = fs::write(dir.join(STORE_MARKER), b"session-cli store\n");
+        let _ = fs::write(dir.join(STORE_MARKER), b"s05 store\n");
         let _ = symlink(&dir, &link);
         // Trailing slash on symlink MUST still be rejected as Symlink!
         let with_slash = Path::new(&format!("{}/", link.display())).to_path_buf();

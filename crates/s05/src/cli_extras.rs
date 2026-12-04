@@ -1,5 +1,5 @@
-//! Standalone execution helpers for `session-cli devices`, `session-cli profile`,
-//! and file validation for `session-cli send --file`.
+//! Standalone execution helpers for `s05 devices`, `s05 profile`,
+//! and file validation for `s05 send --file`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -43,12 +43,12 @@ fn validate_regular_file(
         .to_string())
 }
 
-/// Validate an attachment file path for `session-cli send --file PATH` (<= 10 MB regular file).
+/// Validate an attachment file path for `s05 send --file PATH` (<= 10 MB regular file).
 pub fn validate_send_file(raw: &str) -> Result<String, String> {
     validate_regular_file(raw, 0, 10 * 1024 * 1024, "Files must be 10 MB or smaller.")
 }
 
-/// Validate an image file path for `session-cli profile --photo PATH` (1B..=4MB regular file).
+/// Validate an image file path for `s05 profile --photo PATH` (1B..=4MB regular file).
 pub fn validate_photo_file(raw: &str) -> Result<String, String> {
     validate_regular_file(
         raw,
@@ -58,7 +58,7 @@ pub fn validate_photo_file(raw: &str) -> Result<String, String> {
     )
 }
 
-/// Execute `session-cli profile` (show, `--name`, `--photo`, `--remove-photo`).
+/// Execute `s05 profile` (show, `--name`, `--photo`, `--remove-photo`).
 pub async fn run_profile_cmd(decision: &CliDecision, store_dir: &Path) -> i32 {
     let photo_path = if !decision.photo.is_empty() {
         match validate_photo_file(&decision.photo) {
@@ -192,7 +192,7 @@ async fn run_profile_standalone(
     };
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
-        return err_response("session-client binary not found.");
+        return err_response("s05-client binary not found.");
     };
     let cfg = LiveClientConfig {
         bin,
@@ -219,7 +219,7 @@ async fn run_profile_standalone(
                 if proto != PROTOCOL_VERSION {
                     let _ = client.shutdown().await;
                     let _ = store.lock();
-                    return err_response("Incompatible session-client protocol version.");
+                    return err_response("Incompatible s05-client protocol version.");
                 }
                 ready = true;
                 break;
@@ -248,7 +248,7 @@ async fn run_profile_standalone(
     if !ready {
         let _ = client.shutdown().await;
         let _ = store.lock();
-        return err_response("Timed out waiting for session-client.");
+        return err_response("Timed out waiting for s05-client.");
     }
 
     // Drain any immediately queued Profile frame before mutations.
@@ -414,7 +414,7 @@ pub async fn run_devices_standalone(
             }
             Ok(Some(HelperEvent::Closed { reason })) => return err_response(reason),
             Ok(Some(_)) => {}
-            Ok(None) => return err_response("session-client closed unexpectedly."),
+            Ok(None) => return err_response("s05-client closed unexpectedly."),
             Err(_) => return err_response("Timed out listing devices."),
         }
     }
@@ -452,7 +452,7 @@ pub fn unread_receipt_timestamps(
     ts
 }
 
-/// Filter fetched messages for `session-cli read` (`--unread` and `--since`).
+/// Filter fetched messages for `s05 read` (`--unread` and `--since`).
 pub fn filter_read_messages(
     messages: &[sc_client::protocol::WireMessage],
     since: Option<i64>,

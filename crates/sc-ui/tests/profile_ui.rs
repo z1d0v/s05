@@ -56,7 +56,7 @@ fn profile_rule_sits_above_footer_at_80_cols_and_lock_hint_matches_password_mode
         // and Recovery Phrase sits directly after Account ID (before Password/Notifications/Theme).
         let tall_lines = draw(&st_no_pw, 100, 36);
         let tall_plain = tall_lines.join("\n");
-        assert!(tall_plain.contains("session / profile"));
+        assert!(tall_plain.contains("s05 / profile"));
         assert!(tall_plain.contains("Profile Name"));
         assert!(tall_plain.contains("Ada"));
         assert!(tall_plain.contains("sender and message text"));

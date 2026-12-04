@@ -164,14 +164,14 @@ pub fn open_cli_store(
                 read_password_from_stdin()?
             } else {
                 return Err(
-                    "Locked. Run session-cli to unlock. Pass --password-stdin or --password-file for headless use."
+                    "Locked. Run s05 to unlock. Pass --password-stdin or --password-file for headless use."
                         .to_string(),
                 );
             };
             open_store(store_dir, Some(&pass), &keyring, false).map_err(|err| match err {
                 CustodyError::Wrap(WrapError::UnwrapFailed)
                 | CustodyError::Db(DbError::KeyRefused) => {
-                    "That session-cli password was not accepted.".to_string()
+                    "That s05 password was not accepted.".to_string()
                 }
                 other => other.to_string(),
             })
@@ -226,7 +226,7 @@ async fn prime_client_db(
     let _ = client.shutdown().await;
 }
 
-/// `session-cli --store /abs/path whoami [--password-stdin]`
+/// `s05 --store /abs/path whoami [--password-stdin]`
 pub async fn run_whoami(decision: &CliDecision, store_dir: &Path) -> i32 {
     if let Err(err) = validate_store_dir(store_dir) {
         eprintln!("{err}");
@@ -284,12 +284,12 @@ pub async fn run_whoami(decision: &CliDecision, store_dir: &Path) -> i32 {
     0
 }
 
-/// `session-cli --store /abs/path create --name NAME [--mode keyring|passphrase] [--password-stdin]`
+/// `s05 --store /abs/path create --name NAME [--mode keyring|passphrase] [--password-stdin]`
 pub async fn run_create(decision: &CliDecision, store_dir: &Path) -> i32 {
     run_account_result(run_create_inner(decision, store_dir).await)
 }
 
-/// `session-cli --store /abs/path link [--name NAME] [--mode keyring|passphrase] [--password-stdin]`
+/// `s05 --store /abs/path link [--name NAME] [--mode keyring|passphrase] [--password-stdin]`
 pub async fn run_link(decision: &CliDecision, store_dir: &Path) -> i32 {
     run_account_result(run_link_inner(decision, store_dir).await)
 }

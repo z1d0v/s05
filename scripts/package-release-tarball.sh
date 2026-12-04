@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assemble the portable Linux x86_64 release tarball:
-#   session-cli-v<ver>-x86_64-linux.tar.gz
+#   s05-v<ver>-x86_64-linux.tar.gz
 #
 # Usage:
 #   scripts/package-release-tarball.sh [--out-dir DIR] [--cli-bin PATH] [--helper-bin PATH]
@@ -8,8 +8,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
-CLI_BIN="$ROOT/target/release/session-cli"
-HELPER_BIN="$ROOT/native/.local/bin/session-client"
+CLI_BIN="$ROOT/target/release/s05"
+HELPER_BIN="$ROOT/native/.local/bin/s05-client"
 ALLOW_DYNAMIC_CRYPTO=0
 
 while [[ $# -gt 0 ]]; do
@@ -70,32 +70,32 @@ check_closure() {
   fi
 }
 
-check_closure "$CLI_BIN" "session-cli"
-check_closure "$HELPER_BIN" "session-client"
+check_closure "$CLI_BIN" "s05"
+check_closure "$HELPER_BIN" "s05-client"
 
 "$CLI_BIN" --version >/dev/null
 
 STAGE_PARENT="$(mktemp -d)"
 trap 'rm -rf "$STAGE_PARENT"' EXIT
 
-PKG_DIR="$STAGE_PARENT/session-cli-${VER}"
+PKG_DIR="$STAGE_PARENT/s05-${VER}"
 mkdir -p \
   "$PKG_DIR/bin" \
-  "$PKG_DIR/lib/session-cli" \
+  "$PKG_DIR/lib/s05" \
   "$PKG_DIR/share/applications" \
   "$PKG_DIR/share/icons/hicolor/scalable/apps"
 
-install -m 0755 "$CLI_BIN" "$PKG_DIR/bin/session-cli"
-install -m 0755 "$HELPER_BIN" "$PKG_DIR/lib/session-cli/session-client"
-install -m 0644 "$ROOT/assets/session-cli.desktop" "$PKG_DIR/share/applications/session-cli.desktop"
-install -m 0644 "$ROOT/assets/session-cli-logo.svg" "$PKG_DIR/share/icons/hicolor/scalable/apps/session-cli.svg"
+install -m 0755 "$CLI_BIN" "$PKG_DIR/bin/s05"
+install -m 0755 "$HELPER_BIN" "$PKG_DIR/lib/s05/s05-client"
+install -m 0644 "$ROOT/assets/s05.desktop" "$PKG_DIR/share/applications/s05.desktop"
+install -m 0644 "$ROOT/assets/s05-logo.svg" "$PKG_DIR/share/icons/hicolor/scalable/apps/s05.svg"
 install -m 0644 "$ROOT/LICENSE" "$PKG_DIR/LICENSE"
 install -m 0644 "$ROOT/NOTICE" "$PKG_DIR/NOTICE"
 install -m 0644 "$ROOT/README.md" "$PKG_DIR/README.md"
 
 cat > "$PKG_DIR/install.sh" <<'EOF'
 #!/usr/bin/env bash
-# Install prebuilt session-cli release files into PREFIX (default: ~/.local).
+# Install prebuilt s05 release files into PREFIX (default: ~/.local).
 set -euo pipefail
 
 PREFIX="${PREFIX:-$HOME/.local}"
@@ -116,19 +116,19 @@ if [[ -z "$CLEAN_PREFIX" ]]; then
   exit 2
 fi
 
-install -Dm755 "$SRC/bin/session-cli" "$CLEAN_PREFIX/bin/session-cli"
-install -Dm755 "$SRC/lib/session-cli/session-client" "$CLEAN_PREFIX/lib/session-cli/session-client"
-install -Dm644 "$SRC/share/applications/session-cli.desktop" "$CLEAN_PREFIX/share/applications/session-cli.desktop"
-install -Dm644 "$SRC/share/icons/hicolor/scalable/apps/session-cli.svg" "$CLEAN_PREFIX/share/icons/hicolor/scalable/apps/session-cli.svg"
+install -Dm755 "$SRC/bin/s05" "$CLEAN_PREFIX/bin/s05"
+install -Dm755 "$SRC/lib/s05/s05-client" "$CLEAN_PREFIX/lib/s05/s05-client"
+install -Dm644 "$SRC/share/applications/s05.desktop" "$CLEAN_PREFIX/share/applications/s05.desktop"
+install -Dm644 "$SRC/share/icons/hicolor/scalable/apps/s05.svg" "$CLEAN_PREFIX/share/icons/hicolor/scalable/apps/s05.svg"
 
-"$CLEAN_PREFIX/bin/session-cli" --version
-echo "Installed session-cli to $CLEAN_PREFIX"
+"$CLEAN_PREFIX/bin/s05" --version
+echo "Installed s05 to $CLEAN_PREFIX"
 EOF
 chmod 0755 "$PKG_DIR/install.sh"
 
 mkdir -p "$OUT_DIR"
 ARCH="$(uname -m)"
-TARBALL="$OUT_DIR/session-cli-v${VER}-${ARCH}-linux.tar.gz"
-tar --sort=name --owner=0 --group=0 --numeric-owner -C "$STAGE_PARENT" -cf - "session-cli-${VER}" | gzip -n > "$TARBALL"
+TARBALL="$OUT_DIR/s05-v${VER}-${ARCH}-linux.tar.gz"
+tar --sort=name --owner=0 --group=0 --numeric-owner -C "$STAGE_PARENT" -cf - "s05-${VER}" | gzip -n > "$TARBALL"
 
 echo "Built $TARBALL ($(du -h "$TARBALL" | awk '{print $1}'))"

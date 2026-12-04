@@ -1,12 +1,12 @@
 # Store Format and Key Custody
 
-`session-cli` separates encrypted identity/UI custody (`db.sqlite`) from
+`s05` separates encrypted identity/UI custody (`db.sqlite`) from
 `libsession`'s authoritative message and contact store (`client.sqlite`).
 
 ## Directory Layout and Permissions
 
-- Store directory: mode `0700` (default `~/.local/share/session-cli/store`)
-- Ownership marker: `.session-cli-owned` (mode `0600`, required before unlink wipe)
+- Store directory: mode `0700` (default `~/.local/share/s05/store`)
+- Ownership marker: `.s05-owned` (mode `0600`, required before unlink wipe)
 - Custody metadata: `custody.json` (mode `0600`)
 - Encrypted identity & UI store: `db.sqlite` (mode `0600`)
 - Wrapped key (passphrase mode): `wrap.bin` (mode `0600`)
@@ -34,7 +34,7 @@ JSON object with fields:
 - `protection`: protection descriptor object
 - `closed`: boolean
 - `kdf` (passphrase mode): `{ name, version, opslimit, memlimit }`
-- `keyring` (keyring mode): `{ application: "session-cli", purpose: "db-key", storeId }`
+- `keyring` (keyring mode): `{ application: "s05", purpose: "db-key", storeId }`
 
 ## Password Wrapping (`wrap.bin`)
 
@@ -54,15 +54,15 @@ Argon2id13 parameters:
 ## Keyring Mode (Linux Secret Service)
 
 - D-Bus interface: `org.freedesktop.Secret`
-- Attributes: `application=session-cli`, `purpose=db-key`, `storeId=<uuid>`
+- Attributes: `application=s05`, `purpose=db-key`, `storeId=<uuid>`
 - Secret: raw 32-byte DEK
 - **Never** completes an unlock, `CreateCollection`, or `CreateItem` prompt.
 - A locked or unavailable keyring returns an explicit error and never disables encryption.
 
 ## XDG Paths
 
-- Config: `$XDG_CONFIG_HOME/session-cli` or `~/.config/session-cli`
-- Store: `$XDG_DATA_HOME/session-cli/store` or `~/.local/share/session-cli/store`
-- Cache: `$XDG_CACHE_HOME/session-cli` or `~/.cache/session-cli` (`debug.log`)
+- Config: `$XDG_CONFIG_HOME/s05` or `~/.config/s05`
+- Store: `$XDG_DATA_HOME/s05/store` or `~/.local/share/s05/store`
+- Cache: `$XDG_CACHE_HOME/s05` or `~/.cache/s05` (`debug.log`)
 - Downloads: `$XDG_DOWNLOAD_DIR` or `~/Downloads`
 - Environment overrides apply only when the value is an absolute path.

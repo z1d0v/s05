@@ -1,11 +1,11 @@
-//! Focused PTY smoke harness driving the real `session-cli` binary inside an
+//! Focused PTY smoke harness driving the real `s05` binary inside an
 //! 80x24 pseudo-terminal on a disposable memory store.
 
 use std::process::Command;
 
 #[test]
 fn pty_80x24_smoke_welcome_create_help_theme_and_clean_exit() {
-    let bin = env!("CARGO_BIN_EXE_session-cli");
+    let bin = env!("CARGO_BIN_EXE_s05");
     let tmp = std::env::temp_dir().join(format!("sc-pty-smoke-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(std::fs::create_dir_all(&tmp).is_ok());
@@ -54,7 +54,7 @@ def send(seq, wait=0.18):
 drain(0.30)
 send(b" ")           # Dismiss capability gate
 send(b"c")           # Create new account
-send(b"Ada\r", 0.35) # Submit profile name -> enters Workspace & spawns real session-client
+send(b"Ada\r", 0.35) # Submit profile name -> enters Workspace & spawns real s05-client
 
 # Verify mode-0600 control.sock allows CLI `list` and `read` while TUI is open!
 import json, stat
@@ -75,7 +75,7 @@ assert list_json.get("ok") is True and isinstance(list_json.get("conversations")
 # Live `control.sock` `list` returns the exact same WireConversation schema as standalone CLI.
 self_convos = [c for c in list_json["conversations"] if c.get("self") is True]
 assert self_convos and "lastActivity" in self_convos[0], (
-    f"expected self conversation with unified schema from live session-client: {list_json}"
+    f"expected self conversation with unified schema from live s05-client: {list_json}"
 )
 self_id = self_convos[0]["id"]
 
@@ -117,9 +117,9 @@ import re
 plain = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", raw)
 assert rc == 0, f"expected exit 0, got {rc}"
 assert "Terminal with limited capabilities." in plain, "missing capability gate"
-assert "session-cli v0.9.7" in plain, "missing welcome card"
-assert "Note to Self" in plain, "missing Note to Self from live session-client"
-assert "session / Note to Self" in plain, "expected startup to auto-open latest chat with side bar"
+assert "s05 v0.9.8" in plain, "missing welcome card"
+assert "Note to Self" in plain, "missing Note to Self from live s05-client"
+assert "s05 / Note to Self" in plain, "expected startup to auto-open latest chat with side bar"
 assert "Esc: chat" in plain, "expected side bar focused shortcuts on startup"
 assert "List: focused" not in plain, "confusing List: focused label must be gone"
 assert "Keyboard Shortcuts" in plain, "missing keyboard shortcuts overlay"

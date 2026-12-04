@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=session-cli (unofficial)
+Name=s05 (Session)
 Comment=Unofficial keyboard-first terminal client for Session
-Exec=session-cli
-Icon=session-cli
+Exec=s05
+Icon=s05
 Terminal=true
 Categories=Network;InstantMessaging;ConsoleOnly;
-Keywords=session;chat;messenger;encrypted;tui;
+Keywords=session;s05;chat;messenger;encrypted;tui;
 StartupNotify=false

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for your interest in contributing to `session-cli`.
+Thank you for your interest in contributing to `s05`.
 
 ## Building and Testing
 
@@ -17,7 +17,7 @@ scripts/public-scan.sh
 scripts/check-native-sync.sh
 ```
 
-To build the pinned C++ `session-client` helper:
+To build the pinned C++ `s05-client` helper:
 
 ```bash
 scripts/build-native.sh
@@ -63,7 +63,7 @@ and the rest of Session Protocol v2 as upstream `libsession` support lands.
 
 1. **Send upstream directly when possible:** If a fix is a general `libsession`
    bug or missing protocol capability that does not block an immediate
-   `session-cli` release, submit it directly to
+   `s05` release, submit it directly to
    `session-foundation/libsession` instead of carrying a local patch.
 2. **When a local patch is needed:**
    - Add or update the numbered `.patch` file under `native/patches/` and
@@ -94,7 +94,7 @@ and the rest of Session Protocol v2 as upstream `libsession` support lands.
     and XDG paths.
   - `crates/sc-client` owns the frame protocol and push-based `LiveClient`.
   - `crates/sc-cli` owns CLI argument parsing, exit codes, and JSON commands.
-  - `crates/session-cli` wires the binary together.
+  - `crates/s05` wires the binary together.
 - **File-size limits (for readability):** Keep Rust production modules under
   500 non-test lines (hard cap 800) and scripts under 500 lines, enforced by
   `scripts/public-scan.sh`. Split modules cleanly rather than letting files grow
@@ -113,6 +113,6 @@ and the rest of Session Protocol v2 as upstream `libsession` support lands.
 
 ## License
 
-By contributing to `session-cli`, you agree that your contributions are licensed
+By contributing to `s05`, you agree that your contributions are licensed
 under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), as
 found in [LICENSE](LICENSE).

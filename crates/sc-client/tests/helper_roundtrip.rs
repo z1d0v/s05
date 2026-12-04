@@ -1,4 +1,4 @@
-//! Integration test verifying real `session-client` helper spawn, fd-3 seed
+//! Integration test verifying real `s05-client` helper spawn, fd-3 seed
 //! handoff, `proto: 1` `Ready` frame, `ListConversations`, `GetMessages`,
 //! `Lookup`, and clean `Shutdown` -> `Bye` on a disposable store.
 
@@ -10,14 +10,14 @@ use sc_client::protocol::{HelperCommand, HelperEvent, PROTOCOL_VERSION};
 use sc_store::identity::session_id_from_seed;
 
 fn find_helper_binary() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("SESSION_CLIENT_BIN") {
+    if let Ok(path) = std::env::var("S05_CLIENT_BIN") {
         let p = PathBuf::from(path);
         if p.is_file() {
             return Some(p);
         }
     }
     let candidate =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../native/.local/bin/session-client");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../native/.local/bin/s05-client");
     if candidate.is_file() {
         return Some(candidate);
     }
@@ -27,7 +27,7 @@ fn find_helper_binary() -> Option<PathBuf> {
 #[tokio::test(flavor = "current_thread")]
 async fn helper_frame_round_trip_on_disposable_store() {
     let Some(bin) = find_helper_binary() else {
-        panic!("session-client binary missing; run scripts/build-native.sh first");
+        panic!("s05-client binary missing; run scripts/build-native.sh first");
     };
 
     let tmp_root = std::env::temp_dir().join(format!("sc-helper-roundtrip-{}", std::process::id()));
@@ -165,7 +165,7 @@ async fn helper_frame_round_trip_on_disposable_store() {
     }
     assert!(saw_contact, "expected contact reply");
 
-    // 4. Typed search query against real session-client.
+    // 4. Typed search query against real s05-client.
     assert!(client
         .send_command(&HelperCommand::SearchMessages {
             id: "srch-1".to_string(),

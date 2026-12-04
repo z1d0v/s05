@@ -1,4 +1,4 @@
-//! Application state and protocol-independent logic for `session-cli`.
+//! Application state and protocol-independent logic for `s05`.
 //!
 //! This crate never performs direct terminal I/O or network I/O.
 

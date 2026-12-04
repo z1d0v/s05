@@ -1,5 +1,5 @@
 //! Bridge translating `sc_client::protocol` wire events into `sc_core` workspace
-//! state updates and locating the `session-client` helper binary.
+//! state updates and locating the `s05-client` helper binary.
 
 use std::path::PathBuf;
 
@@ -26,11 +26,11 @@ pub enum HelperSignal {
     Closed,
 }
 
-/// Locate the `session-client` helper binary (`SESSION_CLIENT_BIN`,
-/// `../libexec/session-cli/session-client` relative to the executable,
-/// exe sibling fallback, or repo `native/.local/bin/session-client`).
+/// Locate the `s05-client` helper binary (`S05_CLIENT_BIN`,
+/// `../libexec/s05/s05-client` relative to the executable,
+/// exe sibling fallback, or repo `native/.local/bin/s05-client`).
 pub fn resolve_helper_binary() -> Option<PathBuf> {
-    if let Some(p) = std::env::var("SESSION_CLIENT_BIN")
+    if let Some(p) = std::env::var("S05_CLIENT_BIN")
         .ok()
         .map(PathBuf::from)
         .filter(|p| p.is_file())
@@ -43,29 +43,26 @@ pub fn resolve_helper_binary() -> Option<PathBuf> {
     {
         return Some(found);
     }
-    let cwd_dev = PathBuf::from("native/.local/bin/session-client");
+    let cwd_dev = PathBuf::from("native/.local/bin/s05-client");
     cwd_dev.is_file().then_some(cwd_dev)
 }
 
 fn resolve_helper_from_exe_dir(dir: &std::path::Path) -> Option<PathBuf> {
     if let Some(prefix) = dir.parent() {
-        for rel in [
-            "libexec/session-cli/session-client",
-            "lib/session-cli/session-client",
-        ] {
+        for rel in ["libexec/s05/s05-client", "lib/s05/s05-client"] {
             let candidate = prefix.join(rel);
             if candidate.is_file() {
                 return Some(candidate);
             }
         }
     }
-    let sibling = dir.join("session-client");
+    let sibling = dir.join("s05-client");
     if sibling.is_file() {
         return Some(sibling);
     }
     dir.ancestors()
         .take(4)
-        .map(|a| a.join("native/.local/bin/session-client"))
+        .map(|a| a.join("native/.local/bin/s05-client"))
         .find(|p| p.is_file())
 }
 
@@ -203,7 +200,7 @@ pub fn apply_helper_event(
         HelperEvent::Ready { proto, .. } => {
             if proto != PROTOCOL_VERSION {
                 state.notice = Some(format!(
-                    "Incompatible session-client protocol version {proto} (expected {PROTOCOL_VERSION})."
+                    "Incompatible s05-client protocol version {proto} (expected {PROTOCOL_VERSION})."
                 ));
                 if let Some(ws) = state.workspace_mut() {
                     ws.on_helper_disconnected();
@@ -502,12 +499,12 @@ mod tests {
             .unwrap_or(0);
         let root = std::env::temp_dir().join(format!("sc-helper-res-{nanos}"));
         let bin_dir = root.join("bin");
-        let libexec_dir = root.join("libexec/session-cli");
+        let libexec_dir = root.join("libexec/s05");
         assert!(fs::create_dir_all(&bin_dir).is_ok());
         assert!(fs::create_dir_all(&libexec_dir).is_ok());
 
-        let libexec_helper = libexec_dir.join("session-client");
-        let sibling_helper = bin_dir.join("session-client");
+        let libexec_helper = libexec_dir.join("s05-client");
+        let sibling_helper = bin_dir.join("s05-client");
         assert!(fs::write(&sibling_helper, b"old").is_ok());
         assert_eq!(
             resolve_helper_from_exe_dir(&bin_dir),

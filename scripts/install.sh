@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installer for session-cli with atomic staging, backup, and rollback.
+# Installer for s05 with atomic staging, backup, and rollback.
 # Installs:
-#   <prefix>/bin/session-cli
-#   <prefix>/libexec/session-cli/session-client  (internal helper, off PATH)
-#   <prefix>/share/icons/hicolor/scalable/apps/session-cli.svg  (notification icon)
+#   <prefix>/bin/s05
+#   <prefix>/libexec/s05/s05-client  (internal helper, off PATH)
+#   <prefix>/share/icons/hicolor/scalable/apps/s05.svg  (notification icon)
 # Never auto-launches the TUI and never modifies user store/config directories.
 set -euo pipefail
 
@@ -20,9 +20,9 @@ Usage: scripts/install.sh [OPTIONS]
 
 Options:
   --dry-run             Check build prerequisites and exit without installing
-  --prefix DIR          Install under DIR/bin and DIR/libexec/session-cli (default: ~/.local)
-  --cli-bin PATH        Path to built session-cli binary
-  --helper-bin PATH     Path to built session-client binary
+  --prefix DIR          Install under DIR/bin and DIR/libexec/s05 (default: ~/.local)
+  --cli-bin PATH        Path to built s05 binary
+  --helper-bin PATH     Path to built s05-client binary
   --simulate-failure    Simulate a mid-upgrade failure to exercise rollback
   -h, --help            Show this help
 EOF
@@ -73,7 +73,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  tools_dir="${SESSION_CLI_TOOLS:-$ROOT/scripts/.tools}"
+  tools_dir="${S05_TOOLS:-$ROOT/scripts/.tools}"
   for tool in cargo rustc cmake git python3 g++ m4 file make rsync; do
     if ! command -v "$tool" >/dev/null 2>&1 \
       && [[ ! -x "$tools_dir/bin/$tool" ]]; then
@@ -97,34 +97,34 @@ if [[ -L "$CLEAN_PREFIX" ]]; then
 fi
 
 if [[ -z "$CLI_BIN" ]]; then
-  if [[ -x "$ROOT/target/release/session-cli" ]]; then
-    CLI_BIN="$ROOT/target/release/session-cli"
-  elif [[ -x "$ROOT/target/debug/session-cli" ]]; then
-    CLI_BIN="$ROOT/target/debug/session-cli"
+  if [[ -x "$ROOT/target/release/s05" ]]; then
+    CLI_BIN="$ROOT/target/release/s05"
+  elif [[ -x "$ROOT/target/debug/s05" ]]; then
+    CLI_BIN="$ROOT/target/debug/s05"
   fi
 fi
 if [[ -z "$HELPER_BIN" ]]; then
-  HELPER_BIN="$ROOT/native/.local/bin/session-client"
+  HELPER_BIN="$ROOT/native/.local/bin/s05-client"
 fi
 
 if [[ -z "$CLI_BIN" || ! -f "$CLI_BIN" || ! -x "$CLI_BIN" ]]; then
-  echo "install.sh: session-cli binary not found or not executable: ${CLI_BIN:-none}" >&2
+  echo "install.sh: s05 binary not found or not executable: ${CLI_BIN:-none}" >&2
   exit 1
 fi
 if [[ ! -f "$HELPER_BIN" || ! -x "$HELPER_BIN" ]]; then
-  echo "install.sh: session-client binary not found or not executable: $HELPER_BIN" >&2
+  echo "install.sh: s05-client binary not found or not executable: $HELPER_BIN" >&2
   exit 1
 fi
 
 BIN_DIR="$CLEAN_PREFIX/bin"
 LIBEXEC_PARENT="$CLEAN_PREFIX/libexec"
-LIBEXEC_DIR="$LIBEXEC_PARENT/session-cli"
-ICON_SRC="$ROOT/assets/session-cli-logo.svg"
+LIBEXEC_DIR="$LIBEXEC_PARENT/s05"
+ICON_SRC="$ROOT/assets/s05-logo.svg"
 ICON_DIR="$CLEAN_PREFIX/share/icons/hicolor/scalable/apps"
-ICON_TARGET="$ICON_DIR/session-cli.svg"
-DESKTOP_SRC="$ROOT/assets/session-cli.desktop"
+ICON_TARGET="$ICON_DIR/s05.svg"
+DESKTOP_SRC="$ROOT/assets/s05.desktop"
 DESKTOP_DIR="$CLEAN_PREFIX/share/applications"
-DESKTOP_TARGET="$DESKTOP_DIR/session-cli.desktop"
+DESKTOP_TARGET="$DESKTOP_DIR/s05.desktop"
 
 for dir in "$BIN_DIR" "$LIBEXEC_PARENT" "$LIBEXEC_DIR"; do
   if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
@@ -132,7 +132,7 @@ for dir in "$BIN_DIR" "$LIBEXEC_PARENT" "$LIBEXEC_DIR"; do
     exit 2
   fi
 done
-for target in "$BIN_DIR/session-cli" "$LIBEXEC_DIR/session-client" "$ICON_TARGET"; do
+for target in "$BIN_DIR/s05" "$LIBEXEC_DIR/s05-client" "$ICON_TARGET"; do
   if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
     echo "install.sh: refusing symlink or non-regular target: $target" >&2
     exit 2
@@ -155,14 +155,14 @@ if [[ ! -d "$LIBEXEC_DIR" ]]; then
   CREATED_LIBEXEC_DIR=1
 fi
 
-BACKUP_BIN_DIR="$(mktemp -d "$BIN_DIR/.session-cli-backup.XXXXXX")"
-STAGE_BIN_DIR="$(mktemp -d "$BIN_DIR/.session-cli-stage.XXXXXX")"
-BACKUP_LIB_DIR="$(mktemp -d "$LIBEXEC_DIR/.session-cli-backup.XXXXXX")"
-STAGE_LIB_DIR="$(mktemp -d "$LIBEXEC_DIR/.session-cli-stage.XXXXXX")"
+BACKUP_BIN_DIR="$(mktemp -d "$BIN_DIR/.s05-backup.XXXXXX")"
+STAGE_BIN_DIR="$(mktemp -d "$BIN_DIR/.s05-stage.XXXXXX")"
+BACKUP_LIB_DIR="$(mktemp -d "$LIBEXEC_DIR/.s05-backup.XXXXXX")"
+STAGE_LIB_DIR="$(mktemp -d "$LIBEXEC_DIR/.s05-stage.XXXXXX")"
 chmod 0700 "$BACKUP_BIN_DIR" "$STAGE_BIN_DIR" "$BACKUP_LIB_DIR" "$STAGE_LIB_DIR"
 
-STAGE_CLI="$STAGE_BIN_DIR/session-cli"
-STAGE_HELPER="$STAGE_LIB_DIR/session-client"
+STAGE_CLI="$STAGE_BIN_DIR/s05"
+STAGE_HELPER="$STAGE_LIB_DIR/s05-client"
 
 HAD_CLI=0
 HAD_HELPER=0
@@ -173,17 +173,17 @@ COMMITTED=0
 rollback() {
   if [[ "$COMMITTED" -eq 0 ]]; then
     if [[ "$REPLACED_CLI" -eq 1 ]]; then
-      if [[ "$HAD_CLI" -eq 1 && -f "$BACKUP_BIN_DIR/session-cli" ]]; then
-        mv -f "$BACKUP_BIN_DIR/session-cli" "$BIN_DIR/session-cli"
+      if [[ "$HAD_CLI" -eq 1 && -f "$BACKUP_BIN_DIR/s05" ]]; then
+        mv -f "$BACKUP_BIN_DIR/s05" "$BIN_DIR/s05"
       else
-        rm -f "$BIN_DIR/session-cli"
+        rm -f "$BIN_DIR/s05"
       fi
     fi
     if [[ "$REPLACED_HELPER" -eq 1 ]]; then
-      if [[ "$HAD_HELPER" -eq 1 && -f "$BACKUP_LIB_DIR/session-client" ]]; then
-        mv -f "$BACKUP_LIB_DIR/session-client" "$LIBEXEC_DIR/session-client"
+      if [[ "$HAD_HELPER" -eq 1 && -f "$BACKUP_LIB_DIR/s05-client" ]]; then
+        mv -f "$BACKUP_LIB_DIR/s05-client" "$LIBEXEC_DIR/s05-client"
       else
-        rm -f "$LIBEXEC_DIR/session-client"
+        rm -f "$LIBEXEC_DIR/s05-client"
       fi
     fi
   fi
@@ -202,12 +202,12 @@ rollback() {
 }
 trap rollback EXIT
 
-if [[ -f "$BIN_DIR/session-cli" ]]; then
-  cp -p "$BIN_DIR/session-cli" "$BACKUP_BIN_DIR/session-cli"
+if [[ -f "$BIN_DIR/s05" ]]; then
+  cp -p "$BIN_DIR/s05" "$BACKUP_BIN_DIR/s05"
   HAD_CLI=1
 fi
-if [[ -f "$LIBEXEC_DIR/session-client" ]]; then
-  cp -p "$LIBEXEC_DIR/session-client" "$BACKUP_LIB_DIR/session-client"
+if [[ -f "$LIBEXEC_DIR/s05-client" ]]; then
+  cp -p "$LIBEXEC_DIR/s05-client" "$BACKUP_LIB_DIR/s05-client"
   HAD_HELPER=1
 fi
 
@@ -217,13 +217,13 @@ install -m 0755 "$HELPER_BIN" "$STAGE_HELPER"
 # Verify staged binary before replacing any installed files.
 "$STAGE_CLI" --version >/dev/null
 
-mv -f "$STAGE_CLI" "$BIN_DIR/session-cli"
+mv -f "$STAGE_CLI" "$BIN_DIR/s05"
 REPLACED_CLI=1
 if [[ "$SIMULATE_FAILURE" -eq 1 ]]; then
   echo "install.sh: simulated mid-upgrade failure; rolling back" >&2
   exit 1
 fi
-mv -f "$STAGE_HELPER" "$LIBEXEC_DIR/session-client"
+mv -f "$STAGE_HELPER" "$LIBEXEC_DIR/s05-client"
 REPLACED_HELPER=1
 
 COMMITTED=1
@@ -235,8 +235,8 @@ if [[ -f "$DESKTOP_SRC" ]]; then
   mkdir -p "$DESKTOP_DIR"
   install -m 0644 "$DESKTOP_SRC" "$DESKTOP_TARGET"
 fi
-# Remove any legacy bin/session-client helper so only session-cli sits on PATH.
-if [[ -f "$BIN_DIR/session-client" && ! -L "$BIN_DIR/session-client" ]]; then
-  rm -f "$BIN_DIR/session-client"
+# Remove any legacy bin/s05-client helper so only s05 sits on PATH.
+if [[ -f "$BIN_DIR/s05-client" && ! -L "$BIN_DIR/s05-client" ]]; then
+  rm -f "$BIN_DIR/s05-client"
 fi
-echo "Installed session-cli to $BIN_DIR and helper to $LIBEXEC_DIR"
+echo "Installed s05 to $BIN_DIR and helper to $LIBEXEC_DIR"

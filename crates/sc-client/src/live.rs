@@ -1,4 +1,4 @@
-//! Async push-based `LiveClient` wrapping the out-of-process `session-client`
+//! Async push-based `LiveClient` wrapping the out-of-process `s05-client`
 //! helper over stdio pipes + fd 3 (zero `unsafe`).
 
 use std::io::{self, Write};
@@ -32,7 +32,7 @@ pub fn next_live_delay_ms(current_ms: u64) -> u64 {
         .min(BACKOFF_MAX_MS)
 }
 
-/// Configuration for spawning a live `session-client` process.
+/// Configuration for spawning a live `s05-client` process.
 #[derive(Debug, Clone)]
 pub struct LiveClientConfig {
     pub bin: PathBuf,
@@ -77,7 +77,7 @@ fn create_seed_pipe(seed: &mut [u8; 16]) -> io::Result<OwnedFd> {
     Ok(OwnedFd::from(read_end))
 }
 
-/// Running `session-client` child process pushing typed `HelperEvent`s.
+/// Running `s05-client` child process pushing typed `HelperEvent`s.
 #[derive(Debug)]
 pub struct LiveClient {
     child: Child,
@@ -86,7 +86,7 @@ pub struct LiveClient {
 }
 
 impl LiveClient {
-    /// Spawn `session-client` with the 16-byte raw seed passed strictly on fd 3.
+    /// Spawn `s05-client` with the 16-byte raw seed passed strictly on fd 3.
     /// The caller's `seed` slice is immediately zeroized after writing.
     pub fn spawn(
         config: &LiveClientConfig,
@@ -108,18 +108,18 @@ impl LiveClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .env("SESSION_CLIENT_SERVE", "1")
-            .env("SESSION_CLIENT_DB", &config.db_path)
-            .env("SESSION_CLIENT_SEED_FD", "3");
+            .env("S05_CLIENT_SERVE", "1")
+            .env("S05_CLIENT_DB", &config.db_path)
+            .env("S05_CLIENT_SEED_FD", "3");
 
         if let Some(cache) = &config.cache_dir {
-            std_cmd.env("SESSION_CLIENT_CACHE", cache);
+            std_cmd.env("S05_CLIENT_CACHE", cache);
         }
         if let Some(name) = &config.display_name {
-            std_cmd.env("SESSION_CLIENT_DISPLAY_NAME", name);
+            std_cmd.env("S05_CLIENT_DISPLAY_NAME", name);
         }
         if config.rename {
-            std_cmd.env("SESSION_CLIENT_RENAME", "1");
+            std_cmd.env("S05_CLIENT_RENAME", "1");
         }
 
         std_cmd
@@ -191,7 +191,7 @@ impl LiveClient {
         ))
     }
 
-    /// Encode and send one typed command frame to `session-client`.
+    /// Encode and send one typed command frame to `s05-client`.
     pub async fn send_command(&mut self, command: &HelperCommand) -> Result<(), LiveError> {
         let frame = encode_frame(&command.to_json_value())?;
         let Some(stdin) = self.stdin.as_mut() else {

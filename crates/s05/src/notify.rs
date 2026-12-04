@@ -211,10 +211,10 @@ pub fn maybe_notify_incoming(state: &AppState, msg: &WireMessage, terminal_focus
 
 /// Resolve the notification icon argument for `notify-send`.
 ///
-/// Prefers the themed XDG icon name `"session-cli"` whenever `session-cli.svg`
+/// Prefers the themed XDG icon name `"s05"` whenever `s05.svg`
 /// is installed in an icon theme directory (required by daemons like Omarchy
 /// Quickshell that reject raw paths in `app_icon`), falling back to the
-/// in-tree `assets/session-cli-logo.svg` when running uninstalled.
+/// in-tree `assets/s05-logo.svg` when running uninstalled.
 fn resolve_notification_icon() -> String {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -225,30 +225,30 @@ fn resolve_notification_icon() -> String {
     }
     if let Some(home) = std::env::var_os("HOME") {
         let user_icon =
-            PathBuf::from(home).join(".local/share/icons/hicolor/scalable/apps/session-cli.svg");
+            PathBuf::from(home).join(".local/share/icons/hicolor/scalable/apps/s05.svg");
         if user_icon.is_file() {
-            return "session-cli".to_string();
+            return "s05".to_string();
         }
     }
-    if Path::new("/usr/share/icons/hicolor/scalable/apps/session-cli.svg").is_file() {
-        return "session-cli".to_string();
+    if Path::new("/usr/share/icons/hicolor/scalable/apps/s05.svg").is_file() {
+        return "s05".to_string();
     }
-    let cwd_dev = PathBuf::from("assets/session-cli-logo.svg");
+    let cwd_dev = PathBuf::from("assets/s05-logo.svg");
     if cwd_dev.is_file() {
         return cwd_dev.to_string_lossy().into_owned();
     }
-    "session-cli".to_string()
+    "s05".to_string()
 }
 
 fn resolve_icon_from_exe_dir(dir: &Path) -> Option<String> {
     if let Some(prefix) = dir.parent() {
-        let installed = prefix.join("share/icons/hicolor/scalable/apps/session-cli.svg");
+        let installed = prefix.join("share/icons/hicolor/scalable/apps/s05.svg");
         if installed.is_file() {
-            return Some("session-cli".to_string());
+            return Some("s05".to_string());
         }
     }
     for ancestor in dir.ancestors().take(4) {
-        let dev = ancestor.join("assets/session-cli-logo.svg");
+        let dev = ancestor.join("assets/s05-logo.svg");
         if dev.is_file() {
             return Some(dev.to_string_lossy().into_owned());
         }
@@ -262,10 +262,10 @@ fn send_desktop_notification_detached(payload: NotificationPayload) {
         .name("sc-notify".to_string())
         .spawn(move || {
             let mut cmd = Command::new("notify-send");
-            cmd.arg("--app-name=session-cli")
+            cmd.arg("--app-name=s05")
                 .arg("--icon")
                 .arg(&icon)
-                .arg("--hint=string:desktop-entry:session-cli");
+                .arg("--hint=string:desktop-entry:s05");
             if let Some(avatar) = payload.avatar_path {
                 let mut hint = std::ffi::OsString::from("string:image-path:");
                 hint.push(avatar.as_os_str());
@@ -507,7 +507,7 @@ mod tests {
             .unwrap_or(0);
         let root = std::env::temp_dir().join(format!("sc-notify-icon-{nanos}"));
         let bin_dir = root.join("bin");
-        let icon_path = root.join("share/icons/hicolor/scalable/apps/session-cli.svg");
+        let icon_path = root.join("share/icons/hicolor/scalable/apps/s05.svg");
         assert!(std::fs::create_dir_all(&bin_dir).is_ok());
         if let Some(parent) = icon_path.parent() {
             assert!(std::fs::create_dir_all(parent).is_ok());
@@ -515,7 +515,7 @@ mod tests {
         assert!(std::fs::write(&icon_path, b"<svg/>").is_ok());
         assert_eq!(
             super::resolve_icon_from_exe_dir(&bin_dir),
-            Some("session-cli".to_string())
+            Some("s05".to_string())
         );
         let _ = std::fs::remove_dir_all(&root);
     }

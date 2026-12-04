@@ -1148,12 +1148,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "s05"
+version = "0.9.8"
+dependencies = [
+ "crossterm",
+ "ratatui",
+ "sc-cli",
+ "sc-client",
+ "sc-core",
+ "sc-store",
+ "sc-ui",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "sc-cli"
-version = "0.9.7"
+version = "0.9.8"
 
 [[package]]
 name = "sc-client"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "command-fds",
  "sc-store",
@@ -1166,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "sc-core"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "unicode-width 0.2.0",
  "zeroize",
@@ -1174,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "sc-store"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "aes",
  "argon2",
@@ -1198,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "sc-ui"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "crc32fast",
  "ratatui",
@@ -1271,23 +1288,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "session-cli"
-version = "0.9.7"
-dependencies = [
- "crossterm",
- "ratatui",
- "sc-cli",
- "sc-client",
- "sc-core",
- "sc-store",
- "sc-ui",
- "serde",
- "serde_json",
- "tokio",
- "zeroize",
 ]
 
 [[package]]

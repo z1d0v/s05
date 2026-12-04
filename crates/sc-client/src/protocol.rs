@@ -1,5 +1,5 @@
-//! Strongly typed wire protocol contract between `session-cli` (Rust) and
-//! `session-client` (C++ `libsession` helper).
+//! Strongly typed wire protocol contract between `s05` (Rust) and
+//! `s05-client` (C++ `libsession` helper).
 //!
 //! Single owner of command serialization and event deserialization so no raw
 //! `serde_json::Value` escapes `sc-client`.
@@ -12,7 +12,7 @@ pub use crate::protocol_events::HelperEvent;
 /// Wire protocol version emitted in `ready.proto`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// Outgoing command sent from `session-cli` to `session-client`.
+/// Outgoing command sent from `s05` to `s05-client`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HelperCommand {
     ListConversations {

@@ -1,4 +1,4 @@
-//! Strongly typed incoming event parser for frames pushed from `session-client`.
+//! Strongly typed incoming event parser for frames pushed from `s05-client`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,7 +26,7 @@ pub struct WireDevice {
     pub timestamp: i64,
 }
 
-/// Strongly typed event pushed from `session-client` to `session-cli`.
+/// Strongly typed event pushed from `s05-client` to `s05`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HelperEvent {
     Ready {

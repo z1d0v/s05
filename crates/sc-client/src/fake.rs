@@ -1,5 +1,5 @@
 //! In-memory scripted client backend for deterministic testing without
-//! spawning `session-client` or touching the Session network.
+//! spawning `s05-client` or touching the Session network.
 
 use std::sync::{Arc, Mutex};
 

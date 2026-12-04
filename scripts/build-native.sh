@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build session-client against the libsession commit in native/LIBSESSION_COMMIT.
+# Build s05-client against the libsession commit in native/LIBSESSION_COMMIT.
 # Downloads stay under native/.cache. Nothing is installed outside this repository,
 # except the native cache that scripts/native-cache.sh describes.
 #
@@ -31,13 +31,13 @@ if [[ "${1:-}" == "--clean-native" ]]; then
   shift
 fi
 if [[ "${1:-}" == "--closure" ]]; then
-  BIN="${2:-$PREFIX/bin/session-client}"
+  BIN="${2:-$PREFIX/bin/s05-client}"
   if [[ ! -x "$BIN" ]]; then
     echo "missing binary: $BIN" >&2
     exit 1
   fi
   ldd "$BIN" | awk '{print $1}' | grep -E 'lib(sodium|gmp|gnutls|nettle|event|protobuf|ssl|crypto)\.so' && {
-    echo "session-client is linked to a shared library that should have been built static" >&2
+    echo "s05-client is linked to a shared library that should have been built static" >&2
     exit 1
   }
   echo "closure ok $BIN"
@@ -91,7 +91,7 @@ fi
 # shellcheck source=native-cache.sh
 source "$REPO/scripts/native-cache.sh"
 STARTED=$SECONDS
-BIN_OUT="$PREFIX/bin/session-client"
+BIN_OUT="$PREFIX/bin/s05-client"
 FP="$(nc_fingerprint "$REPO")"
 LS_FP="$(nc_libsession_fingerprint "$REPO")"
 if [[ "$CLEAN" == 1 ]]; then
@@ -137,7 +137,7 @@ fi
 echo "libsession: rebuild needed (fingerprint ${LS_FP:0:12}): ${LS_REASON}"
 LAYER_BEGAN=$SECONDS
 
-TOOLS="${SESSION_CLI_TOOLS:-$REPO/scripts/.tools}"
+TOOLS="${S05_TOOLS:-$REPO/scripts/.tools}"
 "$REPO/scripts/provision-tools.sh"
 for tool_dir in "$HOME/.local/bin" "${TOOLS}/bin"; do
   if [[ -n "$tool_dir" && -d "$tool_dir" ]]; then
@@ -193,7 +193,7 @@ SRC="$(cd "$SRC" && pwd)"
 # A tree left patched by the last successful build is reused as is. Resetting it
 # would rewrite every patched file and make ninja recompile them.
 applied_key="$( { echo "$PIN"; cat "$ROOT/patches/SHA256SUMS" 2>/dev/null; nc_sha "$ROOT/CMakeLists.txt" 2>/dev/null; } | sha256sum | awk '{print $1}')"
-applied_mark="$SRC/.git/session-cli-applied"
+applied_mark="$SRC/.git/s05-applied"
 if [[ "$CLEAN" != 1 && -f "$applied_mark" && "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" == "$PIN" ]] \
   && [[ "$(cat "$applied_mark")" == "$applied_key $(git -C "$SRC" diff HEAD --binary | sha256sum | awk '{print $1}')" ]]; then
   REUSE=1
@@ -240,7 +240,7 @@ for dirpath, _, files in os.walk(build):
         except OSError:
             continue
         for token in text.replace("=", " ").replace(":", " ").replace('"', " ").split():
-            if "session-cli/native" not in token:
+            if "/s05/native" not in token and "/s05/native" not in token:
                 continue
             raw = token[2:] if token.startswith("-I") else token
             if not raw.startswith("/"):
@@ -252,7 +252,7 @@ for dirpath, _, files in os.walk(build):
 sys.exit(1)
 PY
 then
-  echo "cmake cache names another session-cli tree; rebuilding against $SRC" >&2
+  echo "cmake cache names another s05 tree; rebuilding against $SRC" >&2
   rm -rf "$BUILD"
 fi
 
@@ -354,18 +354,18 @@ if [[ -d "$ROOT/.cache/deps" ]]; then
   done
 fi
 # Point libsession's GenVersion.cmake at the pinned libsession git repo so building from a
-# tagged session-cli checkout (e.g. v0.9.4) does not trip libsession's tag/version check.
+# tagged s05 checkout (e.g. v0.9.4) does not trip libsession's tag/version check.
 if [[ "$SKIP_ENVELOPE" == 1 ]]; then
-  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 session-client send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 s05-client send-state-test quic-pause-test
 else
-  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 session-client envelope-check send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 s05-client envelope-check send-state-test quic-pause-test
 fi
-cp -f "$BUILD/tests/session-client" "$PREFIX/bin/session-client"
-chmod 755 "$PREFIX/bin/session-client"
-if readelf -h "$PREFIX/bin/session-client" >/dev/null 2>&1; then
-  strip --strip-debug "$PREFIX/bin/session-client"
+cp -f "$BUILD/tests/s05-client" "$PREFIX/bin/s05-client"
+chmod 755 "$PREFIX/bin/s05-client"
+if readelf -h "$PREFIX/bin/s05-client" >/dev/null 2>&1; then
+  strip --strip-debug "$PREFIX/bin/s05-client"
 fi
-"$0" --closure "$PREFIX/bin/session-client"
+"$0" --closure "$PREFIX/bin/s05-client"
 echo "$applied_key $(git -C "$SRC" diff HEAD --binary | sha256sum | awk '{print $1}')" > "$applied_mark"
 if [[ -f "$BUILD/build.ninja" ]]; then
   if ! nc_libsession_pack "$REPO" "$BUILD"; then

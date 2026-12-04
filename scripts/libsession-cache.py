@@ -101,7 +101,7 @@ def pack(root, build, final, fingerprint, inputs_path, cmake_hash):
     builds = parse_builds(ninja)
     rules = parse_rules(rules_path)
     wanted = [
-        ("session-client", "CXX_COMPILER__session-client_", "CXX_EXECUTABLE_LINKER__session-client_", True),
+        ("s05-client", "CXX_COMPILER__s05-client_", "CXX_EXECUTABLE_LINKER__s05-client_", True),
         ("envelope-check", "CXX_COMPILER__envelope-check_", "CXX_EXECUTABLE_LINKER__envelope-check_", False),
         ("send-state-test", "CXX_COMPILER__send-state-test_", "CXX_EXECUTABLE_LINKER__send-state-test_", False),
         ("quic-pause-test", "CXX_COMPILER__quic-pause-test_", "CXX_EXECUTABLE_LINKER__quic-pause-test_", False),
@@ -124,7 +124,7 @@ def pack(root, build, final, fingerprint, inputs_path, cmake_hash):
     # saved command compiles against that tree on the next machine.
     def foreign_native(path):
         text = path.replace("\\", "/")
-        if "session-cli/native" not in text:
+        if "/s05/native" not in text and "/s05/native" not in text:
             return False
         return not ours(path)
 
@@ -247,8 +247,8 @@ def pack(root, build, final, fingerprint, inputs_path, cmake_hash):
         outputs, rule, inputs, variables = linked[0]
         link_argv = command_for(rule, outputs[0], inputs, variables, "link")
         commands[name] = {"compile": compile_argv, "link": link_argv}
-    if "session-client" not in commands:
-        sys.exit("libsession pack: session-client commands were not captured")
+    if "s05-client" not in commands:
+        sys.exit("libsession pack: s05-client commands were not captured")
     with open(os.path.join(tmp, "commands.json"), "w", encoding="utf-8") as handle:
         json.dump(commands, handle, indent=2)
         handle.write("\n")
@@ -309,7 +309,7 @@ def check(entry, fingerprint):
         if rel.endswith("session/client.hpp"):
             header = True
     commands = json.load(open(os.path.join(entry, "commands.json"), encoding="utf-8"))
-    if archives < 1 or not header or "compile" not in commands.get("session-client", {}):
+    if archives < 1 or not header or "compile" not in commands.get("s05-client", {}):
         sys.exit(1)
 
 def compile_one(entry, name, source, output):
@@ -328,7 +328,7 @@ def compile_one(entry, name, source, output):
             arg = arg.replace("@ART@", entry).replace("@SOURCE@", src).replace("@OUTPUT@", output)
             if arg.startswith("-Wl,--dependency-file"): continue
             path = arg[2:] if arg.startswith("-I") else arg
-            if "session-cli/native" in path.replace("\\", "/"):
+            if "/s05/native" in path.replace("\\", "/") or "/s05/native" in path.replace("\\", "/"):
                 real = os.path.realpath(path) if os.path.isabs(path) and os.path.exists(path) else path
                 if real != native and not real.startswith(native + os.sep) and real != art and not real.startswith(art + os.sep):
                     continue

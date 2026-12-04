@@ -18,7 +18,7 @@ use sc_ui::render::onboarding_logo_anchor;
 use sc_ui::workspace::{image_view_anchor, profile_graphics_layout, ProfileGraphicsLayout};
 
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-const INTRO_LOGO_PNG: &[u8] = include_bytes!("../../../assets/session-cli-logo.png");
+const INTRO_LOGO_PNG: &[u8] = include_bytes!("../../../assets/s05-logo.png");
 
 /// Active inline Kitty graphic placement cache so graphics repaint only when
 /// their content, terminal cell anchor, or theme changes.

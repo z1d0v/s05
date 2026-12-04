@@ -1,26 +1,26 @@
 # Architecture
 
-`session-cli` uses a clean two-process push architecture with strict crate
+`s05` uses a clean two-process push architecture with strict crate
 boundaries and `#![forbid(unsafe_code)]` across the Rust workspace.
 
 ## Process Topology
 
 ```text
-TTY / CLI <--> [ session-cli (Rust) ] --stdio pipes + fd 3--> [ session-client (C++) ]
+TTY / CLI <--> [ s05 (Rust) ] --stdio pipes + fd 3--> [ s05-client (C++) ]
                sc-core, sc-ui, sc-cli                          native/client.cpp
                sc-store, sc-client                             patched libsession
                encrypted custody + flock                       onion network + client.sqlite
 ```
 
-1. **`session-cli` (Rust):** Owns the TUI (`ratatui` + `crossterm`), scriptable
+1. **`s05` (Rust):** Owns the TUI (`ratatui` + `crossterm`), scriptable
    JSON CLI (`list`, `read`, `send`, `listen`, `whoami`, `create`, `link`),
    encrypted key custody (`db.sqlite`,
    `custody.json`, `wrap.bin`, Secret Service keyring), single-writer `flock`
    locking (`store.lock`, mode `0600`), and push-based helper supervision.
-2. **`session-client` (C++ helper):** Links the pinned, patched `libsession`
+2. **`s05-client` (C++ helper):** Links the pinned, patched `libsession`
    client layer and owns `client.sqlite` as the single source of truth for
    conversations, messages, send states, contacts, blocks, and cutoffs. Receives
-   the 16-byte raw seed strictly over file descriptor 3 (`SESSION_CLIENT_SEED_FD=3`),
+   the 16-byte raw seed strictly over file descriptor 3 (`S05_CLIENT_SEED_FD=3`),
    never via argv or environment variables, and pushes/receives length-prefixed
    JSON object frames on stdin/stdout.
 
@@ -33,7 +33,7 @@ TTY / CLI <--> [ session-cli (Rust) ] --stdio pipes + fd 3--> [ session-client (
 | `sc-store` | SQLCipher 4 `db.sqlite` (identity + UI metadata), `custody.json`, `wrap.bin`, Secret Service keyring, 13-word mnemonic, XDG paths, `flock` lock | Terminal I/O, network I/O |
 | `sc-client` | Frame codec, typed `Command`/`Event` protocol, push-based `LiveClient` | Terminal I/O, UI rendering |
 | `sc-cli` | CLI argv classification, `--version`, `--help`, exit codes (`0`/`1`/`2`), JSON command dispatch | TUI screen ownership |
-| `session-cli` | Binary entrypoint: wiring only | Business logic duplication |
+| `s05` | Binary entrypoint: wiring only | Business logic duplication |
 
 ## Single-Owner Invariants
 

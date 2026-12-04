@@ -3,7 +3,7 @@
 //! Hard rules:
 //! - Uses encrypted DH session (`dh-ietf1024-sha256-aes128-cbc-pkcs7`), never plaintext.
 //! - Never completes Unlock, CreateCollection, or CreateItem D-Bus prompts.
-//! - Validates `application=session-cli`, `purpose=db-key`, non-empty `storeId` on every op.
+//! - Validates `application=s05`, `purpose=db-key`, non-empty `storeId` on every op.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -251,7 +251,7 @@ impl SecretServiceKeyring {
         let svc = zbus::blocking::Proxy::new(conn, SERVICE, SERVICE_PATH, SERVICE_IFACE)
             .map_err(|_| KeyringError::Unavailable)?;
         let mut candidates: Vec<String> = Vec::new();
-        for alias in ["default", "login", "session-cli"] {
+        for alias in ["default", "login", "s05"] {
             if let Ok(path) =
                 svc.call::<_, _, zbus::zvariant::OwnedObjectPath>("ReadAlias", &(alias,))
             {
@@ -404,7 +404,7 @@ impl SecretServiceKeyring {
         let mut props: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
         props.insert(
             "org.freedesktop.Secret.Item.Label",
-            zbus::zvariant::Value::from("session-cli db key"),
+            zbus::zvariant::Value::from("s05 db key"),
         );
         props.insert(
             "org.freedesktop.Secret.Item.Attributes",

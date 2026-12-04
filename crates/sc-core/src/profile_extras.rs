@@ -7,7 +7,7 @@ use crate::field_gate::GateKey;
 use crate::profile::PasswordPrompt;
 use crate::workspace::{SendStatus, WorkspaceState};
 
-/// One device entry returned by `session-client` (`core.devices`).
+/// One device entry returned by `s05-client` (`core.devices`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedDevice {
     pub id: String,
@@ -147,7 +147,7 @@ pub(crate) fn handle_password_prompt(state: &mut AppState, key: GateKey) -> Vec<
             }
             GateKey::Enter => {
                 if input.is_empty() {
-                    state.notice = Some("Enter your current session-cli password".to_string());
+                    state.notice = Some("Enter your current s05 password".to_string());
                     return Vec::new();
                 }
                 let current = Zeroizing::new(input.as_str().to_string());

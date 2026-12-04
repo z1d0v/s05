@@ -125,7 +125,7 @@ impl ContactRetrySupervisor {
         (true, Vec::new())
     }
 
-    /// Called when `session-client` disconnects mid-flight: advance every active
+    /// Called when `s05-client` disconnects mid-flight: advance every active
     /// (non-waiting) job to its next backoff slot or surface the final sentence.
     pub fn on_helper_closed(&mut self, state: &mut AppState) {
         let keys: Vec<String> = self

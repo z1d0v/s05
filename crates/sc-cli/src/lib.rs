@@ -19,7 +19,7 @@ pub const EMPTY_TEXT_USAGE: &str = "Message text cannot be empty.";
 
 /// Exact `--version` output line (including trailing newline).
 pub fn version_line() -> String {
-    format!("session-cli v{VERSION}, unofficial Session CLI client, developed by {DEVELOPER}\n")
+    format!("s05 v{VERSION}, unofficial terminal client for Session, developed by {DEVELOPER}\n")
 }
 
 const VALUE_FLAGS: &[&str] = &[
@@ -491,7 +491,7 @@ mod tests {
     fn version_line_matches_spec() {
         assert_eq!(
             version_line(),
-            format!("session-cli v{VERSION}, unofficial Session CLI client, developed by z1d0v\n")
+            format!("s05 v{VERSION}, unofficial terminal client for Session, developed by z1d0v\n")
         );
         let d = classify_argv(&["--version"]);
         assert_eq!(d.action, Action::Version);
@@ -504,7 +504,7 @@ mod tests {
         let general = classify_argv(&["--help"]);
         assert_eq!(general.action, Action::Help);
         assert_eq!(general.message, general_help());
-        assert!(general.message.contains(&format!("session-cli v{VERSION}")));
+        assert!(general.message.contains(&format!("s05 v{VERSION}")));
 
         let help_cmd = classify_argv(&["help"]);
         assert_eq!(help_cmd.action, Action::Help);
@@ -521,7 +521,7 @@ mod tests {
             let h2 = classify_argv(&["help", cmd]);
             assert_eq!(h1.action, Action::Help);
             assert_eq!(h1.message, h2.message);
-            assert!(h1.message.contains(&format!("session-cli {cmd}")));
+            assert!(h1.message.contains(&format!("s05 {cmd}")));
             assert!(h1.message.contains("Exit Codes"));
         }
     }

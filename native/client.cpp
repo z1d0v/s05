@@ -1,5 +1,5 @@
-// Out-of-process libsession helper spawned by session-cli over stdio pipes + fd 3.
-// The 16-byte account seed arrives strictly on SESSION_CLIENT_SEED_FD (fd 3).
+// Out-of-process libsession helper spawned by s05 over stdio pipes + fd 3.
+// The 16-byte account seed arrives strictly on S05_CLIENT_SEED_FD (fd 3).
 // The client database is ChaCha20-encrypted with a key derived from that seed.
 // This binary does not read argv secrets or a keyring.
 #include "send-state.hpp"
@@ -61,7 +61,7 @@ using namespace std::chrono_literals;
 namespace {
 
 const char* kBackend = "client-82766279a7599ee7f818ff268a14edc451a17009";
-const std::string kDomain = "session-cli client db v1";
+const std::string kDomain = "s05 client db v1";
 constexpr int kProtoVersion = 1;
 constexpr std::size_t kMaxFrameBytes = 64 * 1024;
 constexpr std::size_t kMaxFinishedEntries = 1024;
@@ -193,7 +193,7 @@ void replace_unreadable_client_db(const fs::path& db_path) {
 }
 
 std::array<std::byte, 32> read_seed() {
-    const char* fd_text = std::getenv("SESSION_CLIENT_SEED_FD");
+    const char* fd_text = std::getenv("S05_CLIENT_SEED_FD");
     if (!fd_text || !*fd_text) {
         fail("missing-seed-fd");
     }
@@ -246,7 +246,7 @@ void refuse_plaintext_database(const fs::path& path) {
 }
 
 fs::path network_cache(const fs::path& db_path) {
-    if (const char* chosen = std::getenv("SESSION_CLIENT_CACHE")) {
+    if (const char* chosen = std::getenv("S05_CLIENT_CACHE")) {
         if (*chosen) {
             return chosen;
         }
@@ -1398,13 +1398,13 @@ void page_incoming(auto& chat) {
 // UserProfile is this account's name. set_display_name stamps the current
 // time when the text changes. A label passed at startup is not written:
 // the config may still be empty because another device's name has not been
-// read yet, and a write now would make that label win. SESSION_CLIENT_RENAME
+// read yet, and a write now would make that label win. S05_CLIENT_RENAME
 // is an explicit rename and the only startup write.
 void apply_saved_display_name(session::client::Client& client) {
-    if (std::getenv("SESSION_CLIENT_RENAME") == nullptr) {
+    if (std::getenv("S05_CLIENT_RENAME") == nullptr) {
         return;
     }
-    const char* saved = std::getenv("SESSION_CLIENT_DISPLAY_NAME");
+    const char* saved = std::getenv("S05_CLIENT_DISPLAY_NAME");
     if (!saved || !*saved) {
         return;
     }
@@ -1422,17 +1422,17 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     client.core.set_retrieve_interval(5s);
     client.core.call_get([] {});
     apply_saved_display_name(client);
-    // Publish our client metadata (Session_CLI v0.9.7 + host description) for Protocol v2 Device Groups.
+    // Publish our client metadata (s05 v0.9.8 + host description) for Protocol v2 Device Groups.
     try {
         auto [self_dev, _registered] = client.core.devices.device_info(session::await);
         auto updated = self_dev;
         updated.type = session::core::device::Type::Session_CLI;
-        updated.version = {0, 9, 7};
+        updated.version = {0, 9, 8};
         char host_buf[128] = {};
         if (::gethostname(host_buf, sizeof(host_buf) - 1) == 0 && host_buf[0] != '\0') {
-            updated.description = truncate_utf8(single_line(std::string{host_buf}), 64);
+            updated.description = truncate_utf8(single_line("s05 (" + std::string{host_buf} + ")"), 64);
         } else if (updated.description.empty()) {
-            updated.description = "Linux";
+            updated.description = "s05 (Linux)";
         }
         if (!updated.same_user_fields(self_dev)) {
             client.core.devices.update_info(updated, session::await);
@@ -3714,7 +3714,7 @@ int run() {
     if (sodium_init() < 0) {
         fail("sodium");
     }
-    const char* db_text = std::getenv("SESSION_CLIENT_DB");
+    const char* db_text = std::getenv("S05_CLIENT_DB");
     if (!db_text || db_text[0] != '/') {
         fail("database-path");
     }
@@ -3892,34 +3892,34 @@ int run() {
     sodium_memzero(key.data(), key.size());
     refuse_plaintext_database(db_path);
     const auto session_id = client.core.globals.session_id_hex();
-    serving = std::getenv("SESSION_CLIENT_SERVE") != nullptr;
+    serving = std::getenv("S05_CLIENT_SERVE") != nullptr;
     if (!serving) {
         std::cout << "backend " << kBackend << "\n";
         std::cout << "session_id " << session_id << "\n";
     }
-    if (std::getenv("SESSION_CLIENT_CHECK")) {
+    if (std::getenv("S05_CLIENT_CHECK")) {
         sodium_memzero(seed.data(), seed.size());
         std::cout << "check ok\n";
         return 0;
     }
-    if (std::getenv("SESSION_CLIENT_PROFILE_CHECK")) {
+    if (std::getenv("S05_CLIENT_PROFILE_CHECK")) {
         apply_saved_display_name(client);
         std::cout << "profile " << client.display_name(session::await) << "\n";
         sodium_memzero(seed.data(), seed.size());
         return 0;
     }
-    if (const char* contact_id = std::getenv("SESSION_CLIENT_CONTACT_CHECK")) {
+    if (const char* contact_id = std::getenv("S05_CLIENT_CONTACT_CHECK")) {
         auto parsed = session::client::ConversationId::parse(contact_id);
-        if (std::getenv("SESSION_CLIENT_BLOCK")) {
+        if (std::getenv("S05_CLIENT_BLOCK")) {
             client.set_blocked(parsed, true, session::await);
         }
-        if (std::getenv("SESSION_CLIENT_UNBLOCK")) {
+        if (std::getenv("S05_CLIENT_UNBLOCK")) {
             client.set_blocked(parsed, false, session::await);
         }
-        if (std::getenv("SESSION_CLIENT_LOCAL_LINE")) {
+        if (std::getenv("S05_CLIENT_LOCAL_LINE")) {
             client.send_message(parsed, {.body = "local-line"}, session::await);
         }
-        if (std::getenv("SESSION_CLIENT_FORGET")) {
+        if (std::getenv("S05_CLIENT_FORGET")) {
             if (auto dm = client.dm(parsed, session::await)) {
                 dm->set_priority(-1, session::await);
             }
@@ -3937,7 +3937,7 @@ int run() {
         sodium_memzero(seed.data(), seed.size());
         return 0;
     }
-    if (const char* page_count = std::getenv("SESSION_CLIENT_PAGE_CHECK")) {
+    if (const char* page_count = std::getenv("S05_CLIENT_PAGE_CHECK")) {
         int count = std::atoi(page_count);
         if (count < 1) {
             count = 1;

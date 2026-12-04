@@ -1,4 +1,4 @@
-//! Modal dialog reducers for `session-cli`:
+//! Modal dialog reducers for `s05`:
 //! `UnlinkConfirm`, `Help`, `NewConversation`, plus re-exports
 //! of contact/message/mute/expiry modal handlers from `modal_actions`.
 

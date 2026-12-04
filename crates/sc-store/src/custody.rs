@@ -67,9 +67,9 @@ pub enum CustodyError {
     FormatNewer(u32),
     #[error("This memory-only store was closed. The database key is gone.")]
     MemoryKeyLost,
-    #[error("A session-cli password is required to unlock this store.")]
+    #[error("A s05 password is required to unlock this store.")]
     PassphraseRequired,
-    #[error("That session-cli password was not accepted.")]
+    #[error("That s05 password was not accepted.")]
     WrongPassword,
     #[error("Password changes are not supported for memory-only stores.")]
     MemoryUnsupported,
@@ -265,7 +265,7 @@ pub fn create_store(
         kdf: kdf_meta,
         keyring: keyring_meta,
     };
-    write_private_file(&dir.join(STORE_MARKER), b"session-cli store\n")?;
+    write_private_file(&dir.join(STORE_MARKER), b"s05 store\n")?;
     let json = serde_json::to_string_pretty(&meta).map_err(|_| CustodyError::Unreadable)?;
     write_private_file(&dir.join(CUSTODY_FILE), format!("{json}\n").as_bytes())?;
 

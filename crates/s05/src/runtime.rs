@@ -1,9 +1,9 @@
 //! Async `tokio::select!` TUI runtime loop multiplexing:
 //! - Terminal input events (dedicated `crossterm` reader thread -> channel),
-//! - Push `HelperEvent`s from out-of-process `session-client` (with backoff restart),
+//! - Push `HelperEvent`s from out-of-process `s05-client` (with backoff restart),
 //! - Monotonic + wall-clock tick timer (5s `Unread messages` divider & own-echo dedup),
 //! - Non-blocking mode-`0600` Unix control socket (`control.sock`, bound ONLY while
-//!   holding `store.lock`) forwarding `list`/`read`/`send` to `session-client`.
+//!   holding `store.lock`) forwarding `list`/`read`/`send` to `s05-client`.
 
 use std::collections::HashMap;
 use std::io;
@@ -358,14 +358,14 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                    HelperSignal::ProtocolMismatch(_) => {
                                        helper_ready = false;
                                        contact_retries.on_helper_closed(&mut state);
-                                       fail_all_pending(&mut pending_control, "Incompatible session-client protocol version.");
+                                       fail_all_pending(&mut pending_control, "Incompatible s05-client protocol version.");
                                        runner.drop_live_client();
                                        helper_rx = None;
                                    }
                                    HelperSignal::Closed => {
                                        helper_ready = false;
                                        contact_retries.on_helper_closed(&mut state);
-                                       fail_all_pending(&mut pending_control, "session-client disconnected before completing request.");
+                                       fail_all_pending(&mut pending_control, "s05-client disconnected before completing request.");
                                        runner.drop_live_client();
                                        helper_rx = None;
                                        restart_at = Some(tokio::time::Instant::now() + Duration::from_millis(backoff_ms));
@@ -377,7 +377,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                            None => {
                                helper_ready = false;
                                contact_retries.on_helper_closed(&mut state);
-                               fail_all_pending(&mut pending_control, "session-client disconnected.");
+                               fail_all_pending(&mut pending_control, "s05-client disconnected.");
                                runner.drop_live_client();
                                helper_rx = None;
                                if let Some(ws) = state.workspace_mut() {
@@ -470,7 +470,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
 
     stop_flag.store(true, Ordering::Relaxed);
     clear_inline_graphic(&mut painted_graphic);
-    fail_all_pending(&mut pending_control, "session-cli is shutting down.");
+    fail_all_pending(&mut pending_control, "s05 is shutting down.");
     media.shutdown().await;
     drop(control_server);
     runner.shutdown().await;

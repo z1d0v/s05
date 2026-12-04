@@ -1,4 +1,4 @@
-//! Real-time incoming message stream (`session-cli --store /abs/path listen`)
+//! Real-time incoming message stream (`s05 --store /abs/path listen`)
 //! and TUI-side broadcast streamer for `control.sock`.
 
 use std::io::{self, Write};
@@ -96,7 +96,7 @@ fn write_ndjson_line(line: &str) -> bool {
     writeln!(out, "{line}").is_ok() && out.flush().is_ok()
 }
 
-/// `session-cli [--store /abs/path] listen [--chat TARGET] [--once] [--timeout SECS] [--password-stdin]`
+/// `s05 [--store /abs/path] listen [--chat TARGET] [--once] [--timeout SECS] [--password-stdin]`
 pub async fn run_listen(decision: &CliDecision, store_dir: &Path) -> i32 {
     let mut chat_filter = if decision.chat.is_empty() {
         None
@@ -246,7 +246,7 @@ async fn listen_standalone(
     };
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
-        eprintln!("session-client binary not found.");
+        eprintln!("s05-client binary not found.");
         return 1;
     };
 
@@ -282,14 +282,14 @@ async fn listen_standalone(
                 if deadline.is_some_and(|d| Instant::now() >= d) {
                     return 0;
                 }
-                eprintln!("Timed out waiting for session-client.");
+                eprintln!("Timed out waiting for s05-client.");
                 return 1;
             }
             maybe_ev = events.recv() => match maybe_ev {
                 Some(HelperEvent::Ready { proto, .. }) => {
                     if proto != PROTOCOL_VERSION {
                         eprintln!(
-                            "Incompatible session-client protocol version {proto} (expected {PROTOCOL_VERSION})."
+                            "Incompatible s05-client protocol version {proto} (expected {PROTOCOL_VERSION})."
                         );
                         let _ = client.shutdown().await;
                         let _ = store.lock();
@@ -305,7 +305,7 @@ async fn listen_standalone(
                 }
                 Some(_) => {}
                 None => {
-                    eprintln!("session-client closed unexpectedly.");
+                    eprintln!("s05-client closed unexpectedly.");
                     let _ = client.shutdown().await;
                     let _ = store.lock();
                     return 1;
@@ -370,7 +370,7 @@ async fn listen_standalone(
                 }
                 Some(_) => {}
                 None => {
-                    eprintln!("session-client closed unexpectedly.");
+                    eprintln!("s05-client closed unexpectedly.");
                     exit_code = 1;
                     break;
                 }
@@ -388,7 +388,7 @@ const SYNC_SETTLE_INITIAL: Duration = Duration::from_millis(1200);
 const SYNC_SETTLE_EXTEND: Duration = Duration::from_millis(600);
 const SYNC_SETTLE_MAX: Duration = Duration::from_secs(3);
 
-/// Wait for standalone `session-client` to reach its swarm and settle incoming
+/// Wait for standalone `s05-client` to reach its swarm and settle incoming
 /// messages into `client.sqlite` before `list` or `read` queries the DB.
 pub async fn wait_for_network_sync(events: &mut tokio::sync::mpsc::Receiver<HelperEvent>) -> bool {
     use std::io::IsTerminal;

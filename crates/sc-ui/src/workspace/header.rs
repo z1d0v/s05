@@ -1,4 +1,4 @@
-//! Workspace header (`session / <page>` + `● Online`/`○ Offline` +
+//! Workspace header (`s05 / <page>` + `● Online`/`○ Offline` +
 //! word-wrapped notices + notice sanitization + pending request badge)
 //! and two-tone scannable contextual footers.
 
@@ -26,7 +26,7 @@ const UNFOCUSED_CHAT_HINTS: [(&str, &str); 7] = [
     ("?", "help"),
 ];
 
-/// Build the `session / <page>` header with `● Online`/`○ Offline` and word-wrapped
+/// Build the `s05 / <page>` header with `● Online`/`○ Offline` and word-wrapped
 /// notices that never collide with the title or status.
 pub(crate) fn build_header_lines(
     state: &AppState,
@@ -41,7 +41,7 @@ pub(crate) fn build_header_lines(
     };
     let status_w = dot.width() + status.width();
     let page = sanitize_display(&state.page_title());
-    let full_title = format!("session / {page}");
+    let full_title = format!("s05 / {page}");
 
     let status_fits = status_w + 2 <= width;
     let right_edge = if status_fits {
@@ -112,7 +112,9 @@ pub(crate) fn build_header_lines(
     let mut col = title_w;
 
     let (inline_notice, below_notice) = match notice_clean {
-        Some(ref n) if !n.is_empty() && notice_budget >= 8 => (wrap_words(n, notice_budget), None),
+        Some(ref n) if !n.is_empty() && (notice_budget >= n.width() || notice_budget >= 16) => {
+            (wrap_words(n, notice_budget), None)
+        }
         Some(ref n) if !n.is_empty() => (Vec::new(), Some(wrap_words(n, width.max(1)))),
         _ => (Vec::new(), None),
     };
@@ -166,9 +168,9 @@ pub(crate) fn build_header_lines(
 }
 
 fn render_title_spans(title: &str, p: Palette) -> Vec<Span<'static>> {
-    if let Some(rest) = title.strip_prefix("session / ") {
+    if let Some(rest) = title.strip_prefix("s05 / ") {
         vec![
-            Span::styled("session", green_style(p).add_modifier(Modifier::BOLD)),
+            Span::styled("s05", green_style(p).add_modifier(Modifier::BOLD)),
             Span::styled(" / ", muted_style(p)),
             Span::styled(rest.to_string(), bg_style(p)),
         ]

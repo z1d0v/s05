@@ -1,11 +1,11 @@
 # Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
-pkgname=session-cli-bin
-_pkgname=session-cli
-pkgver=0.9.7
+pkgname=s05-bin
+_pkgname=s05
+pkgver=0.9.8
 pkgrel=1
 pkgdesc="Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)"
 arch=('x86_64')
-url="https://github.com/z1d0v/session-cli"
+url="https://github.com/z1d0v/s05"
 license=('GPL-3.0-or-later')
 depends=('gcc-libs' 'glibc')
 optdepends=(
@@ -18,14 +18,15 @@ provides=("${_pkgname}")
 conflicts=("${_pkgname}")
 options=('!debug')
 source=("${_pkgname}-v${pkgver}-x86_64-linux.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-x86_64-linux.tar.gz")
-sha256sums=('795bac87019c8ad24cf391a21c6e7f59a5a6b71327df9df26f705f8f799d640d')
+# Run `updpkgsums` after the v0.9.8 CI release publishes on GitHub.
+sha256sums=('SKIP')
 
 package() {
   cd "${srcdir}/${_pkgname}-${pkgver}"
-  install -Dm755 "bin/session-cli" "${pkgdir}/usr/bin/session-cli"
-  install -Dm755 "lib/session-cli/session-client" "${pkgdir}/usr/lib/session-cli/session-client"
-  install -Dm644 "share/icons/hicolor/scalable/apps/session-cli.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/session-cli.svg"
-  install -Dm644 "share/applications/session-cli.desktop" "${pkgdir}/usr/share/applications/session-cli.desktop"
+  install -Dm755 "bin/s05" "${pkgdir}/usr/bin/s05"
+  install -Dm755 "lib/s05/s05-client" "${pkgdir}/usr/lib/s05/s05-client"
+  install -Dm644 "share/icons/hicolor/scalable/apps/s05.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/s05.svg"
+  install -Dm644 "share/applications/s05.desktop" "${pkgdir}/usr/share/applications/s05.desktop"
   install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 "NOTICE" "${pkgdir}/usr/share/doc/${pkgname}/NOTICE"
   install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"

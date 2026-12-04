@@ -12,7 +12,7 @@
 use crate::policy::humanize_notice;
 use crate::workspace::SendStatus;
 
-/// Inputs from a `session-client` `send` or `reconcile` frame.
+/// Inputs from a `s05-client` `send` or `reconcile` frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendProofInput<'a> {
     pub accepted: bool,

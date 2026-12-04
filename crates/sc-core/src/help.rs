@@ -98,7 +98,7 @@ pub const HELP_GROUPS: [&[HelpGroup]; 5] = [
                 ("d", "View linked devices (Protocol v2)"),
                 ("r", "Show or hide recovery phrase"),
                 ("y", "Copy revealed phrase (60s auto-clear)"),
-                ("p", "Manage session-cli password"),
+                ("p", "Manage s05 password"),
                 ("l", "Lock session (when password is set)"),
                 ("n", "Toggle notification previews"),
                 ("i", "Toggle typing indicators"),

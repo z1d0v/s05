@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in session-cli
+about: Report a bug in s05
 title: ""
 labels: bug
 ---
@@ -16,7 +16,7 @@ labels: bug
 
 ## Environment
 
-- Version (`session-cli --version`):
+- Version (`s05 --version`):
 - Terminal & size (e.g. 80x24, 100x30):
 - Theme (`session`, `muted`, `adaptive`):
 

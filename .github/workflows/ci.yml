@@ -29,7 +29,7 @@ jobs:
         run: |
           cargo test -p sc-core -p sc-ui -p sc-store -p sc-cli
           cargo test -p sc-client --lib
-          cargo test -p session-cli --bin session-cli --test cli_binary
+          cargo test -p s05 --bin s05 --test cli_binary
           cargo test --workspace --doc
       - name: Workspace lint inheritance check
         run: |
@@ -66,5 +66,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build g++ python3 m4 file make rsync pkg-config
-      - name: Build pinned session-client and run native C++ tests
+      - name: Build pinned s05-client and run native C++ tests
         run: scripts/build-native.sh

@@ -18,7 +18,7 @@
 #   scripts/native-cache.sh libsession-export [ROOT] FILE
 #   scripts/native-cache.sh libsession-seed FILE         FILE is a tarball or a packed directory
 #
-# The cache is ${SC_NATIVE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/session-cli/native}.
+# The cache is ${SC_NATIVE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/s05/native}.
 # Client entries live at <root>/<fp>/. Libsession artifacts live at <root>/libsession/<fp>/.
 # An entry is used only when its recorded inputs hash to the fingerprint and its
 # sanity check passes. Anything else is a rebuild.
@@ -28,7 +28,7 @@ nc_root_default() {
 }
 
 nc_cache_root() {
-  echo "${SC_NATIVE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/session-cli/native}"
+  echo "${SC_NATIVE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/s05/native}"
 }
 
 nc_sha() {
@@ -77,7 +77,7 @@ nc_inputs() {
   nc_tool g++
   nc_tool cmake
   nc_tool ninja
-  # session-client is its own process; node loads no native module, so there is no node ABI.
+  # s05-client is its own process; node loads no native module, so there is no node ABI.
   echo "node-abi none"
   echo "libsession $(nc_libsession_fingerprint "$root")"
 }
@@ -222,10 +222,10 @@ nc_libsession_compile() {
   nc_libsession_entry_valid "$entry" "$fp" || return 1
   nc_libsession_cmake_matches "$root" || return 1
   mkdir -p "$root/native/.local/bin" "$root/native/.build/tests" "$root/native/.build/client-layer"
-  nc_libsession_py compile "$entry" session-client "$root/native/client.cpp,$root/native/send-state.cpp" "$root/native/.local/bin/session-client" || return 1
+  nc_libsession_py compile "$entry" s05-client "$root/native/client.cpp,$root/native/send-state.cpp" "$root/native/.local/bin/s05-client" || return 1
   nc_libsession_py compile "$entry" send-state-test "$root/native/send-state-test.cpp,$root/native/send-state.cpp" "$root/native/.build/tests/send-state-test" || return 1
   nc_libsession_py compile "$entry" quic-pause-test "$root/native/quic-pause-test.cpp,$root/native/send-state.cpp" "$root/native/.build/tests/quic-pause-test" || return 1
-  chmod 755 "$root/native/.local/bin/session-client" "$root/native/.build/tests/send-state-test" "$root/native/.build/tests/quic-pause-test"
+  chmod 755 "$root/native/.local/bin/s05-client" "$root/native/.build/tests/send-state-test" "$root/native/.build/tests/quic-pause-test"
   if [[ "$skip" != 1 ]]; then
     nc_libsession_py compile "$entry" envelope-check "$root/native/envelope-check.cpp" "$root/native/.build/tests/envelope-check" || return 1
     chmod 755 "$root/native/.build/tests/envelope-check" || true
@@ -337,7 +337,7 @@ nc_changed() {
 # exit 0: the stamp next to BIN matches and BIN is sound. exit 1: print why not.
 nc_status() {
   local root="${1:-$(nc_root_default)}"
-  local bin="${2:-$root/native/.local/bin/session-client}"
+  local bin="${2:-$root/native/.local/bin/s05-client}"
   local stamp inputs fp
   stamp="$(nc_stamp_path "$bin")"
   inputs="$(nc_inputs "$root")"
@@ -379,10 +379,10 @@ nc_write_stamp() {
   echo "$fp"
 }
 
-# A cache entry is a directory holding session-client and its stamp.
+# A cache entry is a directory holding s05-client and its stamp.
 nc_entry_valid() {
   local entry="$1" fp="$2"
-  local stamp="$entry/.native-fingerprint" bin="$entry/session-client"
+  local stamp="$entry/.native-fingerprint" bin="$entry/s05-client"
   [[ -f "$stamp" && -f "$bin" ]] || return 1
   [[ "$(sed -n 's/^fingerprint //p' "$stamp")" == "$fp" ]] || return 1
   [[ "$(sed -n 's/^input //p' "$stamp" | sha256sum | awk '{print $1}')" == "$fp" ]] || return 1
@@ -396,7 +396,7 @@ nc_store() {
   dest="$(nc_cache_root)/$fp"
   tmp="$dest.tmp-$$"
   mkdir -p "$tmp" || return 1
-  cp -f "$bin" "$tmp/session-client" && cp -f "$(nc_stamp_path "$bin")" "$tmp/.native-fingerprint" || { rm -rf "$tmp"; return 1; }
+  cp -f "$bin" "$tmp/s05-client" && cp -f "$(nc_stamp_path "$bin")" "$tmp/.native-fingerprint" || { rm -rf "$tmp"; return 1; }
   rm -rf "$dest"
   mv "$tmp" "$dest"
 }
@@ -412,7 +412,7 @@ nc_restore() {
     return 1
   fi
   mkdir -p "$(dirname "$bin")"
-  cp -f "$entry/session-client" "$bin.tmp" && chmod 755 "$bin.tmp" && mv -f "$bin.tmp" "$bin" || return 1
+  cp -f "$entry/s05-client" "$bin.tmp" && chmod 755 "$bin.tmp" && mv -f "$bin.tmp" "$bin" || return 1
   cp -f "$entry/.native-fingerprint" "$(nc_stamp_path "$bin")"
 }
 
@@ -428,7 +428,7 @@ nc_main() {
       fp="$(nc_status "$root" "$bin")" || { echo "nothing to export: $fp" >&2; return 1; }
       fp="${fp#up-to-date }"
       mkdir -p "$dir/$fp"
-      cp -f "$bin" "$dir/$fp/session-client"
+      cp -f "$bin" "$dir/$fp/s05-client"
       cp -f "$(nc_stamp_path "$bin")" "$dir/$fp/.native-fingerprint"
       echo "$dir/$fp"
       ;;

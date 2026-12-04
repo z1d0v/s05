@@ -1,31 +1,31 @@
-//! Global and per-command `--help` / `help <command>` pages for `session-cli`.
+//! Global and per-command `--help` / `help <command>` pages for `s05`.
 
 use crate::VERSION;
 
 /// Render the general CLI help text (includes current version).
 pub fn general_help() -> String {
     format!(
-        r#"session-cli v{VERSION}
+        r#"s05 v{VERSION}
 
 Unofficial CLI client for the Session network, developed by z1d0v.
-Account: ~/.local/share/session-cli/store
-Settings: ~/.config/session-cli
-Cache: ~/.cache/session-cli
+Account: ~/.local/share/s05/store
+Settings: ~/.config/s05
+Cache: ~/.cache/s05
 XDG_DATA_HOME, XDG_CONFIG_HOME, and XDG_CACHE_HOME override those when absolute.
 
 Usage
-  session-cli [OPTIONS]
-  session-cli --theme session|muted|adaptive
-  session-cli --color auto|ansi|truecolor|never
-  session-cli --no-color
-  session-cli --links auto|on|off
-  session-cli --mode passphrase|keyring|memory
-  session-cli --dump [--mode memory] [--store /absolute/path]
-  session-cli [--store /absolute/path] <COMMAND> [OPTIONS]
-  session-cli help [COMMAND]
-  session-cli --version
+  s05 [OPTIONS]
+  s05 --theme session|muted|adaptive
+  s05 --color auto|ansi|truecolor|never
+  s05 --no-color
+  s05 --links auto|on|off
+  s05 --mode passphrase|keyring|memory
+  s05 --dump [--mode memory] [--store /absolute/path]
+  s05 [--store /absolute/path] <COMMAND> [OPTIONS]
+  s05 help [COMMAND]
+  s05 --version
 
-Commands (headless JSON; default to ~/.local/share/session-cli/store unless --store is given)
+Commands (headless JSON; default to ~/.local/share/s05/store unless --store is given)
   list      List conversations with unread counts and latest previews
   read      Read messages in a conversation (default: latest 50)
   send      Send a message or file (--file) to an Account ID, ONS name, or "Note to Self"
@@ -39,8 +39,8 @@ Commands (headless JSON; default to ~/.local/share/session-cli/store unless --st
   version   Print version and exit
 
 Notes
-  - Commands use the default account store (~/.local/share/session-cli/store,
-    or $XDG_DATA_HOME/session-cli/store) unless --store /absolute/path is given.
+  - Commands use the default account store (~/.local/share/s05/store,
+    or $XDG_DATA_HOME/s05/store) unless --store /absolute/path is given.
   - On a password-protected store, headless commands work while the TUI is
     running (via control.sock) or standalone with --password-stdin or
     --password-file PATH.
@@ -49,7 +49,7 @@ Notes
   - Exit 0: success. Exit 1: missing/locked store, failed command, or unknown
     send outcome. Exit 2: invalid usage (one plain line on stderr, empty stdout).
 
-Run `session-cli <command> --help` or `session-cli help <command>` for command details.
+Run `s05 <command> --help` or `s05 help <command>` for command details.
 "#
     )
 }
@@ -71,16 +71,16 @@ pub fn command_help(command: &str) -> Option<String> {
     Some(text.to_string())
 }
 
-pub const LIST_HELP: &str = r#"session-cli list
+pub const LIST_HELP: &str = r#"s05 list
 
 List conversations as JSON. Syncs from the Session network automatically
 before printing (instant when the TUI is already open on the same store).
 
 Usage
-  session-cli [--store /absolute/path] list [--unread] [--password-stdin | --password-file PATH]
+  s05 [--store /absolute/path] list [--unread] [--password-stdin | --password-file PATH]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --unread               Only include conversations with unread messages
   --password-stdin       Read the store password from stdin (passphrase stores)
   --password-file PATH   Read the store password from the first line of PATH
@@ -115,7 +115,7 @@ Exit Codes
   2  Invalid arguments
 "#;
 
-pub const READ_HELP: &str = r#"session-cli read
+pub const READ_HELP: &str = r#"s05 read
 
 Read messages from a conversation as JSON and mark the conversation as read.
 Syncs from the Session network automatically before reading (instant when the
@@ -123,10 +123,10 @@ TUI is already open). Returns at most 50 messages by default (configurable up
 to 200 with --limit). Exits 1 if the conversation does not exist.
 
 Usage
-  session-cli [--store /absolute/path] read --chat TARGET [OPTIONS]
+  s05 [--store /absolute/path] read --chat TARGET [OPTIONS]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
   --unread               Only return unread incoming messages (still marks the chat read)
   --limit N              Maximum messages to return (1..=200, default 50)
@@ -160,7 +160,7 @@ Exit Codes
   2  Invalid arguments or invalid Session Account ID
 "#;
 
-pub const SEND_HELP: &str = r#"session-cli send
+pub const SEND_HELP: &str = r#"s05 send
 
 Send a text message to a Session Account ID, Session Username (ONS), or
 "Note to Self" (local-only, sends strictly to your own account), and wait
@@ -168,12 +168,12 @@ for recipient-swarm storage confirmation. ONS names are resolved over
 onion routing.
 
 Usage
-  session-cli [--store /absolute/path] send --chat TARGET --text TEXT
-  session-cli [--store /absolute/path] send --chat TARGET --file PATH [--text CAPTION]
-  printf 'hello\n' | session-cli [--store /absolute/path] send --chat TARGET --text -
+  s05 [--store /absolute/path] send --chat TARGET --text TEXT
+  s05 [--store /absolute/path] send --chat TARGET --file PATH [--text CAPTION]
+  printf 'hello\n' | s05 [--store /absolute/path] send --chat TARGET --text -
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --chat TARGET          66-char 05... Account ID, Session Username (ONS), or "Note to Self" (required)
   --text TEXT|-          Message text or caption, or '-' to read from stdin (strips one trailing newline)
   --file PATH            Attach and send a file (up to 10 MB); optional --text sets caption
@@ -197,17 +197,17 @@ Exit Codes
   2  Invalid arguments, invalid Account ID, or empty message text
 "#;
 
-pub const LISTEN_HELP: &str = r#"session-cli listen
+pub const LISTEN_HELP: &str = r#"s05 listen
 
 Stream incoming messages in real time as newline-delimited JSON (NDJSON),
 one JSON object per line on stdout. Attaches to a running TUI via control.sock
 when available, or connects headlessly when the TUI is closed.
 
 Usage
-  session-cli [--store /absolute/path] listen [OPTIONS]
+  s05 [--store /absolute/path] listen [OPTIONS]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --chat TARGET          Only emit messages from this Account ID, Session Username (ONS), or "Note to Self"
   --once                 Exit 0 immediately after emitting one incoming message
   --timeout SECS         Stop after SECS seconds if no message arrives (exit 0)
@@ -223,16 +223,16 @@ Exit Codes
   2  Invalid arguments
 "#;
 
-pub const WHOAMI_HELP: &str = r#"session-cli whoami
+pub const WHOAMI_HELP: &str = r#"s05 whoami
 
 Print the active account's Session Account ID, display name, custody mode,
 and store path as JSON.
 
 Usage
-  session-cli [--store /absolute/path] whoami [--password-stdin | --password-file PATH]
+  s05 [--store /absolute/path] whoami [--password-stdin | --password-file PATH]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --password-stdin       Read the store password from stdin (passphrase stores)
   --password-file PATH   Read the store password from the first line of PATH
 
@@ -251,7 +251,7 @@ Exit Codes
   2  Invalid arguments
 "#;
 
-pub const CREATE_HELP: &str = r#"session-cli create
+pub const CREATE_HELP: &str = r#"s05 create
 
 Create a brand-new Session account in a fresh store directory without
 touching or overwriting any existing store.
@@ -265,10 +265,10 @@ WARNING: Passing --show-phrase prints the recovery phrase in stdout JSON,
 where terminal scrollback or log collectors may capture it.
 
 Usage
-  session-cli [--store /absolute/path] create --name NAME [OPTIONS]
+  s05 [--store /absolute/path] create --name NAME [OPTIONS]
 
 Options
-  --store PATH           Absolute path for the new store directory (default: ~/.local/share/session-cli/store; must not exist as a store)
+  --store PATH           Absolute path for the new store directory (default: ~/.local/share/s05/store; must not exist as a store)
   --name NAME            Display name for the new account (required)
   --mode MODE            Custody mode: keyring (default) or passphrase
   --password-stdin       Read the new store password from stdin (for --mode passphrase)
@@ -293,7 +293,7 @@ Exit Codes
   2  Invalid arguments or empty display name
 "#;
 
-pub const LINK_HELP: &str = r#"session-cli link
+pub const LINK_HELP: &str = r#"s05 link
 
 Link an existing Session account into a fresh store directory without
 touching or overwriting any existing store. Reads the 13-word recovery
@@ -301,10 +301,10 @@ phrase from stdin (line 1). When --mode passphrase --password-stdin is used,
 reads the new store password from line 2 of stdin.
 
 Usage
-  printf '%s\n' "word1 ... word13" | session-cli [--store /absolute/path] link [--name NAME] [--mode keyring|passphrase] [--password-stdin | --password-file PATH]
+  printf '%s\n' "word1 ... word13" | s05 [--store /absolute/path] link [--name NAME] [--mode keyring|passphrase] [--password-stdin | --password-file PATH]
 
 Options
-  --store PATH           Absolute path for the new store directory (default: ~/.local/share/session-cli/store; must not exist as a store)
+  --store PATH           Absolute path for the new store directory (default: ~/.local/share/s05/store; must not exist as a store)
   --name NAME            Optional display name to store locally
   --mode MODE            Custody mode: keyring (default) or passphrase
   --password-stdin       Read the new store password from line 2 of stdin (for --mode passphrase)
@@ -325,15 +325,15 @@ Exit Codes
   2  Invalid arguments or empty stdin
 "#;
 
-pub const DEVICES_HELP: &str = r#"session-cli devices
+pub const DEVICES_HELP: &str = r#"s05 devices
 
 List Protocol v2 linked devices for the active Session account as JSON.
 
 Usage
-  session-cli [--store /absolute/path] devices [--password-stdin | --password-file PATH]
+  s05 [--store /absolute/path] devices [--password-stdin | --password-file PATH]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --password-stdin       Read the store password from stdin (passphrase stores)
   --password-file PATH   Read the store password from the first line of PATH
 
@@ -345,7 +345,7 @@ Output (JSON)
         "id": "...",
         "type": "c",
         "description": "workstation",
-        "version": "0.9.7",
+        "version": "0.9.8",
         "current": true,
         "state": "active",
         "timestamp": 1730000000
@@ -359,16 +359,16 @@ Exit Codes
   2  Invalid arguments
 "#;
 
-pub const PROFILE_HELP: &str = r#"session-cli profile
+pub const PROFILE_HELP: &str = r#"s05 profile
 
 Show or update the active account's display name and profile picture as JSON.
 Without mutation flags, prints the current profile metadata.
 
 Usage
-  session-cli [--store /absolute/path] profile [OPTIONS]
+  s05 [--store /absolute/path] profile [OPTIONS]
 
 Options
-  --store PATH           Absolute path to the store directory (default: ~/.local/share/session-cli/store)
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
   --name NAME            Update display name (syncs to Session network)
   --photo PATH           Upload and set profile picture (PNG, JPEG, WebP, or GIF, up to 4 MB)
   --remove-photo         Remove the current profile picture

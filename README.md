@@ -1,4 +1,4 @@
-# <img src="assets/session-cli-logo.svg" width="36" height="36" align="center" alt="session-cli logo" /> session-cli
+# <img src="assets/s05-logo.svg" width="36" height="36" align="center" alt="s05 logo" /> s05
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
@@ -7,7 +7,7 @@ An **unofficial** terminal client for [Session](https://getsession.org), with a
 full-screen TUI and a scriptable JSON CLI. Private messaging without leaving
 your terminal.
 
-> **Unofficial & Auditable:** `session-cli` is a community project, not
+> **Unofficial & Auditable:** `s05` is a community project, not
 > affiliated with or endorsed by the Session Technology Foundation. All network
 > traffic uses official [`libsession`](https://github.com/session-foundation/libsession)
 > pinned to an exact commit with small, readable patches in
@@ -15,7 +15,7 @@ your terminal.
 > Actions with build provenance attestations. While at `v0.9.x`, consider trying
 > a fresh or secondary account first.
 
-![session-cli terminal interface](assets/screenshot.png)
+![s05 terminal interface](assets/screenshot.png)
 
 ## Features
 
@@ -42,13 +42,13 @@ your terminal.
 
 ### Arch Linux & Omarchy (Recommended)
 
-Download `session-cli-bin-<version>-1-x86_64.pkg.tar.zst` and `SHA256SUMS.txt`
-from [GitHub Releases](https://github.com/z1d0v/session-cli/releases/latest)
+Download `s05-bin-<version>-1-x86_64.pkg.tar.zst` and `SHA256SUMS.txt`
+from [GitHub Releases](https://github.com/z1d0v/s05/releases/latest)
 and install with `pacman`:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-sudo pacman -U session-cli-bin-*-x86_64.pkg.tar.zst
+sudo pacman -U s05-bin-*-x86_64.pkg.tar.zst
 ```
 
 Or build locally from [packaging/aur-bin/](packaging/aur-bin/) (prebuilt
@@ -58,18 +58,18 @@ release tarball) or [packaging/aur/](packaging/aur/) (from source):
 cd packaging/aur-bin && makepkg -si
 ```
 
-Once `session-cli-bin` is published on the AUR, you can also install via
-`omarchy pkg aur add session-cli-bin` or `yay -S session-cli-bin`.
+Once `s05-bin` is published on the AUR, you can also install via
+`omarchy pkg aur add s05-bin` or `yay -S s05-bin`.
 
 ### Prebuilt Linux Binary (`x86_64`)
 
-Download `session-cli-v<version>-x86_64-linux.tar.gz` and `SHA256SUMS.txt` from
-[GitHub Releases](https://github.com/z1d0v/session-cli/releases/latest):
+Download `s05-v<version>-x86_64-linux.tar.gz` and `SHA256SUMS.txt` from
+[GitHub Releases](https://github.com/z1d0v/s05/releases/latest):
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-tar -xzf session-cli-v*-x86_64-linux.tar.gz
-cd session-cli-* && ./install.sh          # installs to ~/.local (or --prefix /usr/local)
+tar -xzf s05-v*-x86_64-linux.tar.gz
+cd s05-* && ./install.sh          # installs to ~/.local (or --prefix /usr/local)
 ```
 
 ### From Source
@@ -80,17 +80,17 @@ Requires Rust `1.89+`, `gcc`/`g++`, `cmake`, `ninja`, `git`, `python3`, `m4`,
 
 ```bash
 scripts/build-native.sh
-cargo build --release --bin session-cli
+cargo build --release --bin s05
 scripts/install.sh --prefix ~/.local
 ```
 
 See [docs/BUILDING.md](docs/BUILDING.md) for build flags, cache options, and
-uninstall steps (or `sudo pacman -Rns session-cli` for AUR installs).
+uninstall steps (or `sudo pacman -Rns s05` for AUR installs).
 
 ## Quick Start
 
-1. Run `session-cli`.
-2. Choose how to protect your local store (Linux keyring or a `session-cli`
+1. Run `s05`.
+2. Choose how to protect your local store (Linux keyring or a `s05`
    password).
 3. Press `c` to create a new Session account, or `l` to link an existing one
    with its 13-word recovery phrase.
@@ -102,7 +102,7 @@ uninstall steps (or `sudo pacman -Rns session-cli` for AUR installs).
 ## Scripting & Automation
 
 Designed for shell scripts, cron jobs, bots, and other automated tools.
-Headless commands use your default account store (`~/.local/share/session-cli/store`)
+Headless commands use your default account store (`~/.local/share/s05/store`)
 unless `--store /abs/path` is given, pretty-print JSON on a terminal, emit
 compact JSON when piped, and exit `0` (ok), `1` (store/network failure), or
 `2` (usage error):
@@ -112,14 +112,14 @@ PEER=05...
 
 # Send a message (accepts a 05... Account ID, Session Username (ONS), or
 # "Note to Self"; use --text - to read multi-line text from stdin)
-session-cli send --chat "$PEER" --text "Deploy finished."
+s05 send --chat "$PEER" --text "Deploy finished."
 
 # Sync from the network, read the latest (or only --unread) messages, and mark read
-session-cli read --chat "$PEER" --limit 20
-session-cli read --chat "$PEER" --unread
+s05 read --chat "$PEER" --limit 20
+s05 read --chat "$PEER" --unread
 
 # Stream incoming messages in real time as NDJSON (stop after one message)
-session-cli listen --once
+s05 listen --once
 ```
 
 See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
@@ -130,7 +130,7 @@ See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
 
 - [CLI Reference](docs/CLI.md) — headless commands, flags, JSON schemas, exit codes
 - [UI & Keybindings](docs/UI.md) — full shortcut table, themes, and layout rules
-- [Building](docs/BUILDING.md) — compiling `libsession`, `session-client`, and Rust crates
+- [Building](docs/BUILDING.md) — compiling `libsession`, `s05-client`, and Rust crates
 - [Architecture](docs/ARCHITECTURE.md) — workspace structure and two-process design
 - [Protocol](docs/PROTOCOL.md) — helper framing, `control.sock`, and delivery guarantees
 - [Store Format](docs/STORE-FORMAT.md) — encrypted custody layout and XDG paths
@@ -141,7 +141,7 @@ See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
 
 ## Status & Roadmap
 
-`session-cli` is at **v0.9** and supports **Linux only**. It builds on Session
+`s05` is at **v0.9** and supports **Linux only**. It builds on Session
 Protocol v2 (via pinned `libsession`), which is not yet fully implemented
 upstream (for example, groups are not available yet), while remaining
 compatible with existing v1 Session clients.
@@ -174,14 +174,14 @@ telemetry, no update checker, no link preview fetching, and no GIF search.
 
 | Data | Default Path | Override (absolute path) |
 | --- | --- | --- |
-| Account store | `~/.local/share/session-cli/store` | `XDG_DATA_HOME`, `--store` |
-| Preferences | `~/.config/session-cli` | `XDG_CONFIG_HOME` |
-| Cache | `~/.cache/session-cli` | `XDG_CACHE_HOME` |
+| Account store | `~/.local/share/s05/store` | `XDG_DATA_HOME`, `--store` |
+| Preferences | `~/.config/s05` | `XDG_CONFIG_HOME` |
+| Cache | `~/.cache/s05` | `XDG_CACHE_HOME` |
 | Downloads | `~/Downloads` | `XDG_DOWNLOAD_DIR` |
 
 **Troubleshooting**
 - *Keyring unavailable (headless server / minimal WM):* Start with
-  `session-cli --mode passphrase` (or `--mode memory` for an ephemeral session).
+  `s05 --mode passphrase` (or `--mode memory` for an ephemeral session).
 - *Scripts against a password-protected store:* Either keep the TUI open on the
   same store (commands reuse `control.sock` automatically) or pass
   `--password-file /path/to/pw` / `--password-stdin`.

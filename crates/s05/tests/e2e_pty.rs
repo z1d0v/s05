@@ -1,17 +1,17 @@
 //! release-candidate end-to-end PTY verification:
 //! - Passphrase store onboarding (silent password entry, never echoed in PTY output)
-//! - Account creation + live `session-client` + mode-`0600` `control.sock`
+//! - Account creation + live `s05-client` + mode-`0600` `control.sock`
 //! - Live CLI `list` and `read` over `control.sock` while TUI is open
 //! - Live PTY resize (`80x24` -> `120x40` -> `80x24`)
 //! - Profile (`f`), reveal/hide phrase (`r`), display-name edit (`e`), Search (`/`),
-//!   and lock (`l`) printing `"Locked. Run session-cli to unlock."`
+//!   and lock (`l`) printing `"Locked. Run s05 to unlock."`
 //! - Standalone CLI against locked passphrase store exiting `1` with lock notice
 
 use std::process::Command;
 
 #[test]
 fn pty_passphrase_profile_resize_control_and_lock() {
-    let bin = env!("CARGO_BIN_EXE_session-cli");
+    let bin = env!("CARGO_BIN_EXE_s05");
     let tmp = std::env::temp_dir().join(format!("sc-pty-m7-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(std::fs::create_dir_all(&tmp).is_ok());
@@ -82,7 +82,7 @@ try:
     wait_for("Create new account", timeout=10.0)  # Argon2id wrap complete
     send(b"c")                                # Create new account
     os.write(master, b"Ada\r")
-    wait_for("Note to Self", timeout=8.0)     # Workspace + live session-client ready
+    wait_for("Note to Self", timeout=8.0)     # Workspace + live s05-client ready
 
     # Verify control.sock exists with 0600 and serves live CLI list & read.
     sock = os.path.join(store_dir, "control.sock")
@@ -170,7 +170,7 @@ assert "Account ID" in plain, "Account ID label missing on Profile"
 assert "Profile name updated" in plain, "Edited profile name did not save"
 assert "l: lock" in plain, "Lock hint missing on passphrase store"
 assert "\x1b[?1049l" in raw, "alternate screen leave sequence missing"
-assert "Locked. Run session-cli to unlock." in plain, "Lock exit line missing"
+assert "Locked. Run s05 to unlock." in plain, "Lock exit line missing"
 assert not os.path.exists(sock), "control.sock was not cleaned up on exit"
 
 # Standalone CLI against locked passphrase store must exit 1 with lock notice and empty stdout.
@@ -180,7 +180,7 @@ locked_out = subprocess.run(
 )
 assert locked_out.returncode == 1, f"expected exit 1 on locked store, got {locked_out.returncode}"
 assert locked_out.stdout == "", f"expected empty stdout on locked store, got {locked_out.stdout!r}"
-assert "Locked. Run session-cli to unlock." in locked_out.stderr
+assert "Locked. Run s05 to unlock." in locked_out.stderr
 assert secret_pw not in locked_out.stderr
 print("pty-m7-rc: ok")
 "#;

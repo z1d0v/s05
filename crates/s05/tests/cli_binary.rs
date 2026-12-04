@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn helper_binary_available(bin: &str) -> bool {
-    if std::env::var("SESSION_CLIENT_BIN")
+    if std::env::var("S05_CLIENT_BIN")
         .ok()
         .map(PathBuf::from)
         .is_some_and(|p| p.is_file())
@@ -17,27 +17,24 @@ fn helper_binary_available(bin: &str) -> bool {
     }
     if let Some(dir) = Path::new(bin).parent() {
         if let Some(prefix) = dir.parent() {
-            for rel in [
-                "libexec/session-cli/session-client",
-                "lib/session-cli/session-client",
-            ] {
+            for rel in ["libexec/s05/s05-client", "lib/s05/s05-client"] {
                 if prefix.join(rel).is_file() {
                     return true;
                 }
             }
         }
-        if dir.join("session-client").is_file() {
+        if dir.join("s05-client").is_file() {
             return true;
         }
         if dir
             .ancestors()
             .take(4)
-            .any(|a| a.join("native/.local/bin/session-client").is_file())
+            .any(|a| a.join("native/.local/bin/s05-client").is_file())
         {
             return true;
         }
     }
-    Path::new("native/.local/bin/session-client").is_file()
+    Path::new("native/.local/bin/s05-client").is_file()
 }
 
 fn spawn_with_stdin(bin: &str, args: &[&str], input: &str) -> std::process::Output {
@@ -62,23 +59,23 @@ fn spawn_with_stdin(bin: &str, args: &[&str], input: &str) -> std::process::Outp
 
 #[test]
 fn binary_version_matches_spec_byte_for_byte() {
-    let out = Command::new(env!("CARGO_BIN_EXE_session-cli"))
+    let out = Command::new(env!("CARGO_BIN_EXE_s05"))
         .arg("--version")
         .output();
     let Ok(out) = out else {
-        panic!("failed to invoke session-cli --version");
+        panic!("failed to invoke s05 --version");
     };
     assert!(out.status.success());
     assert!(out.stderr.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "session-cli v0.9.7, unofficial Session CLI client, developed by z1d0v\n"
+        "s05 v0.9.8, unofficial terminal client for Session, developed by z1d0v\n"
     );
 }
 
 #[test]
 fn binary_help_theme_and_usage_errors_match_exit_codes() {
-    let bin = env!("CARGO_BIN_EXE_session-cli");
+    let bin = env!("CARGO_BIN_EXE_s05");
 
     // Global --help and `help` include version, --mode, --dump, --password-stdin, and no --bus.
     for args in [vec!["--help"], vec!["help"]] {
@@ -87,7 +84,7 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
         };
         assert!(help.status.success());
         let text = String::from_utf8_lossy(&help.stdout);
-        assert!(text.contains("session-cli v0.9.7"));
+        assert!(text.contains("s05 v0.9.8"));
         assert!(text.contains("Unofficial CLI client for the Session network, developed by z1d0v."));
         assert!(!text.contains("Interactive Keys"));
         assert!(text.contains("--mode"));
@@ -105,7 +102,7 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
             assert!(out.status.success(), "{args:?} failed");
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(
-                text.contains(&format!("session-cli {cmd}")),
+                text.contains(&format!("s05 {cmd}")),
                 "missing header in {args:?}: {text}"
             );
             assert!(
@@ -123,7 +120,7 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
     assert!(bad_theme.stdout.is_empty());
     assert!(String::from_utf8_lossy(&bad_theme.stderr).contains("invalid theme"));
 
-    // Headless commands without --store default to $XDG_DATA_HOME/session-cli/store
+    // Headless commands without --store default to $XDG_DATA_HOME/s05/store
     // (exiting 1 on a fresh empty XDG_DATA_HOME instead of usage error 2).
     let chat = format!("05{}", "aa".repeat(32));
     let empty_xdg =
@@ -200,7 +197,7 @@ fn binary_dump_memory_mode_locks_and_erases_db() {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let dir = std::env::temp_dir().join(format!("sc-bin-dump-{}-{nanos}", std::process::id()));
-    let out = Command::new(env!("CARGO_BIN_EXE_session-cli"))
+    let out = Command::new(env!("CARGO_BIN_EXE_s05"))
         .args([
             "--store",
             &dir.to_string_lossy(),
@@ -220,7 +217,7 @@ fn binary_dump_memory_mode_locks_and_erases_db() {
 
 #[test]
 fn cli_list_read_send_exit_codes_file_store_and_stdin_handling() {
-    let bin = env!("CARGO_BIN_EXE_session-cli");
+    let bin = env!("CARGO_BIN_EXE_s05");
     let valid_chat = format!("05{}", "aa".repeat(32));
     let missing_store = std::env::temp_dir().join(format!("sc-missing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&missing_store);
@@ -330,7 +327,7 @@ fn cli_list_read_send_exit_codes_file_store_and_stdin_handling() {
 
 #[test]
 fn cli_create_link_whoami_listen_password_stdin_and_permissions() {
-    let bin = env!("CARGO_BIN_EXE_session-cli");
+    let bin = env!("CARGO_BIN_EXE_s05");
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -504,7 +501,7 @@ fn cli_create_link_whoami_listen_password_stdin_and_permissions() {
     let _ = std::fs::remove_file(&pw_file);
 
     // 6. `listen --timeout 1` connects cleanly and exits 0 after timeout when
-    // the native `session-client` helper binary is available.
+    // the native `s05-client` helper binary is available.
     if helper_binary_available(bin) {
         let listen = spawn_with_stdin(
             bin,

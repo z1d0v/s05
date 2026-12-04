@@ -40,7 +40,7 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
     if area.width < 20 || area.height < 8 {
         let lines = if state.is_quit_confirm() {
             vec![
-                Line::from("Quit session-cli?"),
+                Line::from("Quit s05?"),
                 Line::from("y: quit"),
                 Line::from("n: stay"),
             ]
@@ -51,7 +51,7 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
                 _ => "Offline",
             };
             vec![
-                Line::from("session-cli"),
+                Line::from("s05"),
                 Line::from(link),
                 Line::from("Too small."),
                 Line::from("Resize the window."),
@@ -313,17 +313,17 @@ fn render_onboarding(
             lines.extend([
                 Line::from("Protect your local account database:"),
                 Line::from(""),
-                Line::from("p  Set a session-cli password"),
+                Line::from("p  Set an s05 password"),
                 Line::from("k  Continue without a password (desktop keyring)"),
             ]);
-            let title = format!("session-cli v{version}");
+            let title = format!("s05 v{version}");
             render_card(Some(&title), lines, p, area, frame);
         }
         OnboardingScreen::PasswordSet { stage, .. } => {
             let label = if *stage == PasswordStage::Confirm {
-                "Confirm your session-cli password"
+                "Confirm your s05 password"
             } else {
-                "Set a session-cli password"
+                "Set an s05 password"
             };
             let lines = vec![
                 Line::from(label),
@@ -334,14 +334,14 @@ fn render_onboarding(
         }
         OnboardingScreen::Unlock { .. } => {
             let lines = vec![
-                Line::from("Enter your session-cli password"),
+                Line::from("Enter your s05 password"),
                 Line::from(""),
                 prompt_line(String::new(), p),
             ];
             render_card(None, lines, p, area, frame);
         }
         OnboardingScreen::Welcome { selected } => {
-            let title = format!("session-cli v{version}");
+            let title = format!("s05 v{version}");
             let items = [
                 "Create new account (c)",
                 "Link existing account (l)",
@@ -350,7 +350,7 @@ fn render_onboarding(
             let mut lines = intro_logo_lines(inline_graphics, p);
             lines.extend([
                 Line::from(Span::styled(
-                    "Unofficial Session CLI client.",
+                    "Unofficial terminal client for Session.",
                     muted_style(p),
                 )),
                 Line::from(""),
@@ -425,7 +425,7 @@ fn render_unlink_confirm(
 }
 
 fn render_quit_confirm(p: Palette, area: Rect, frame: &mut Frame<'_>) {
-    let mut lines = vec![Line::from("Quit session-cli?"), Line::from("")];
+    let mut lines = vec![Line::from("Quit s05?"), Line::from("")];
     lines.extend(two_tone_footer_lines(
         &[("y", "quit"), ("n", "stay")],
         36,
@@ -526,8 +526,8 @@ mod tests {
             );
             for (w, h) in [(80, 24), (100, 30), (120, 40)] {
                 let text = render_text(&welcome, w, h);
-                assert!(text.contains("session-cli v0.9.0"));
-                assert!(text.contains("Unofficial Session CLI client."));
+                assert!(text.contains("s05 v0.9.0"));
+                assert!(text.contains("Unofficial terminal client for Session."));
                 assert!(text.contains("Create new account (c)"));
                 assert!(text.contains("Link existing account (l)"));
                 assert!(text.contains("Quit (q)"));
@@ -571,7 +571,7 @@ mod tests {
         assert!(!ltext.contains("secret"));
 
         let tiny = render_text(&link, 18, 7);
-        assert!(tiny.contains("session-cli"));
+        assert!(tiny.contains("s05"));
         assert!(tiny.contains("Too small."));
         assert!(tiny.contains("Ctrl-q quits."));
 

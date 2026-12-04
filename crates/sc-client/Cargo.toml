@@ -1,6 +1,6 @@
 [package]
 name = "sc-client"
-description = "Length-prefixed JSON framing and live supervision client for the session-client native helper"
+description = "Length-prefixed JSON framing and live supervision client for the s05-client native helper"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,4 +20,4 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-sc-store = { path = "../sc-store", version = "0.9.7" }
+sc-store = { path = "../sc-store", version = "0.9.8" }

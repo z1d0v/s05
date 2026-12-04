@@ -1,4 +1,4 @@
-session-cli
+s05
 Copyright (C) 2026 z1d0v
 
 This is an unofficial community client for Session. It is not affiliated with
@@ -6,7 +6,7 @@ or endorsed by the Session Technology Foundation.
 
 Session is a trademark of its respective owner.
 
-Third-party native components statically built into the internal `session-client`
+Third-party native components statically built into the internal `s05-client`
 helper (pinned commit in `native/LIBSESSION_COMMIT`, patches in `native/patches/`):
 
 - libsession (https://github.com/session-foundation/libsession) — GPL-3.0-or-later

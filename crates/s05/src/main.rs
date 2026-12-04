@@ -1,4 +1,4 @@
-//! Binary entrypoint for `session-cli` (wiring only).
+//! Binary entrypoint for `s05` (wiring only).
 
 mod attach_fs;
 mod audio_play;

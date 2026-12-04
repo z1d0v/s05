@@ -78,7 +78,7 @@ pub async fn refresh_synced_state(runner: &mut EffectRunner, state: &AppState) {
     }
 }
 
-/// Execute a workspace messaging / contact effect against `session-client` and `AppState`.
+/// Execute a workspace messaging / contact effect against `s05-client` and `AppState`.
 /// Returns `None` if `fx` was handled here, or `Some(fx)` if it belongs to store/lifecycle handling.
 pub async fn execute_workspace_effect(
     runner: &mut EffectRunner,

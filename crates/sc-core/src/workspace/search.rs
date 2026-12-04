@@ -33,7 +33,7 @@ pub struct SearchHit {
     pub sent_at_ms: i64,
 }
 
-/// One full-history message match returned asynchronously by `session-client`.
+/// One full-history message match returned asynchronously by `s05-client`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteSearchHit {
     pub chat_id: String,
@@ -104,7 +104,7 @@ pub fn compute_side_list_width(total_width: u16) -> Option<u16> {
 }
 
 impl WorkspaceState {
-    /// Store deep history search results returned by `session-client` if they
+    /// Store deep history search results returned by `s05-client` if they
     /// still match the active search query.
     pub fn apply_search_results(&mut self, query: &str, hits: Vec<RemoteSearchHit>) {
         let Some(search) = &mut self.search else {

@@ -212,7 +212,7 @@ impl EffectRunner {
         id
     }
 
-    /// Spawn `session-client` if the store is unlocked with a linked account and
+    /// Spawn `s05-client` if the store is unlocked with a linked account and
     /// no helper is currently running.
     pub fn ensure_live_client(&mut self) -> Option<mpsc::Receiver<HelperEvent>> {
         if self.live_client.is_some() {
@@ -247,10 +247,10 @@ impl EffectRunner {
         self.live_client = None;
     }
 
-    /// Send a typed command to the active `session-client` helper if running.
+    /// Send a typed command to the active `s05-client` helper if running.
     pub async fn send_helper(&mut self, cmd: &HelperCommand) -> Result<(), String> {
         let Some(client) = self.live_client.as_mut() else {
-            return Err("session-client is not running".to_string());
+            return Err("s05-client is not running".to_string());
         };
         client.send_command(cmd).await.map_err(|e| e.to_string())
     }
@@ -432,7 +432,7 @@ impl EffectRunner {
                 }
                 Effect::LockExit => {
                     self.phrase_clipboard.clear_now_if_pending();
-                    return EffectOutcome::Exit(Some("Locked. Run session-cli to unlock."));
+                    return EffectOutcome::Exit(Some("Locked. Run s05 to unlock."));
                 }
                 Effect::Quit => {
                     self.phrase_clipboard.clear_now_if_pending();
