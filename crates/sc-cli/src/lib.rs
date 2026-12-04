@@ -17,9 +17,41 @@ pub const SEND_USAGE: &str = "send needs --chat and --text";
 /// Standard usage error for empty message text (both `--text` and stdin).
 pub const EMPTY_TEXT_USAGE: &str = "Message text cannot be empty.";
 
-/// Exact `--version` output line (including trailing newline).
+/// Exact `--version` output line (including trailing newline) for non-TTY / scripted callers.
 pub fn version_line() -> String {
     format!("s05 v{VERSION}, unofficial terminal client for Session, developed by {DEVELOPER}\n")
+}
+
+/// Interactive terminal `--version` banner combining the 3-Hop Onion Zero mark,
+/// Omarchy-inspired half-block `s05` wordmark, and version metadata.
+pub fn version_banner(color: bool) -> String {
+    if !color {
+        return format!(
+            "\n\
+             ╭─────  ╮            ▄█████▄  ███████\n\
+             │ ╭───╮ │    ▄█████  ██   ██  ██     \n\
+             │ │ ● │ │    ██▄▄▄   ██ ● ██  ██████▄\n\
+             │   ──╯ │     ▀▀▀▀█  ██   ██       ██\n\
+             ╰───────╯    █████▀  ▀█████▀  ██████▀\n\
+             \n\
+             s05 v{VERSION} · unofficial terminal client for Session · {DEVELOPER}\n"
+        );
+    }
+    const RST: &str = "\x1b[0m";
+    const DIM: &str = "\x1b[38;2;110;118;129m";
+    const MID: &str = "\x1b[38;2;173;186;199m";
+    const INK: &str = "\x1b[1;38;2;242;244;247m";
+    const GRN: &str = "\x1b[1;38;2;0;247;130m";
+    format!(
+        "\n\
+         {DIM}╭─────  ╮{RST}            {INK}▄█████▄  ███████{RST}\n\
+         {DIM}│ {MID}╭───╮{DIM} │{RST}    {INK}▄█████  ██   ██  ██     {RST}\n\
+         {DIM}│ {MID}│ {GRN}●{RST}{MID} │{DIM} │{RST}    {INK}██▄▄▄   ██ {GRN}●{RST}{INK} ██  ██████▄{RST}\n\
+         {DIM}│ {MID}  ──╯{DIM} │{RST}     {INK}▀▀▀▀█  ██   ██       ██{RST}\n\
+         {DIM}╰───────╯{RST}    {INK}█████▀  ▀█████▀  ██████▀{RST}\n\
+         \n\
+         {INK}s05{RST} {GRN}v{VERSION}{RST} {DIM}· unofficial terminal client for Session ·{RST} {MID}{DEVELOPER}{RST}\n"
+    )
 }
 
 const VALUE_FLAGS: &[&str] = &[
@@ -483,8 +515,8 @@ pub fn normalize_stdin_text(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_argv, general_help, version_line, Action, EMPTY_TEXT_USAGE, LIST_HELP, SEND_USAGE,
-        VERSION,
+        classify_argv, general_help, version_banner, version_line, Action, EMPTY_TEXT_USAGE,
+        LIST_HELP, SEND_USAGE, VERSION,
     };
 
     #[test]
@@ -497,6 +529,15 @@ mod tests {
         assert_eq!(d.action, Action::Version);
         assert_eq!(d.exit_code, 0);
         assert_eq!(d.message, version_line());
+
+        let plain = version_banner(false);
+        assert!(plain.contains("▄█████▄"));
+        assert!(plain.contains(&format!("s05 v{VERSION}")));
+        assert!(!plain.contains('\x1b'));
+
+        let colored = version_banner(true);
+        assert!(colored.contains("\x1b[1;38;2;0;247;130m"));
+        assert!(colored.contains(&format!("v{VERSION}")));
     }
 
     #[test]

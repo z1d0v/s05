@@ -22,10 +22,10 @@ mod term_graphics;
 mod voice;
 mod workspace_effects;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
-use sc_cli::{classify_argv, Action};
+use sc_cli::{classify_argv, version_banner, Action};
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -36,7 +36,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Action::Version => {
-            let _ = write!(io::stdout(), "{}", decision.message);
+            let mut out = io::stdout();
+            if out.is_terminal() {
+                let no_color = decision.no_color
+                    || decision.color == "never"
+                    || std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+                let _ = write!(out, "{}", version_banner(!no_color));
+            } else {
+                let _ = write!(out, "{}", decision.message);
+            }
             ExitCode::SUCCESS
         }
         Action::Error => {

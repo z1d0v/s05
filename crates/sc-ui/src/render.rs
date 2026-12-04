@@ -218,7 +218,7 @@ pub fn render(state: &AppState, version: &str, frame: &mut Frame<'_>) {
 
 fn render_onboarding_header(state: &AppState, p: Palette, area: Rect, frame: &mut Frame<'_>) {
     let mut spans = vec![
-        Span::styled("session", green_style(p).add_modifier(Modifier::BOLD)),
+        Span::styled("s05", green_style(p).add_modifier(Modifier::BOLD)),
         Span::styled(" / ", muted_style(p)),
         Span::styled(sanitize_display(&state.page_title()), bg_style(p)),
     ];
@@ -242,11 +242,26 @@ fn intro_logo_lines(inline_graphics: bool, p: Palette) -> Vec<Line<'static>> {
     if inline_graphics {
         return vec![Line::from(""); INLINE_INTRO_LOGO_ROWS + 1];
     }
-    let style = green_style(p).add_modifier(Modifier::BOLD);
+    let outer = muted_style(p);
+    let ink = message_style(p).add_modifier(Modifier::BOLD);
+    let spark = green_style(p).add_modifier(Modifier::BOLD);
     vec![
-        Line::from(Span::styled("▀█▄   ▄█▀▀▀  ▄█▀▀▀", style)),
-        Line::from(Span::styled("  ██   ▀▀█▄  ██", style)),
-        Line::from(Span::styled("▄█▀   ▄▄▄█▀  ▀█▄▄▄  ▄▄▄▄", style)),
+        Line::from(vec![
+            Span::styled("╭───  ╮  ", outer),
+            Span::styled(" ▄█▀▀  ▄█▀▀▀█▄  ████▀", ink),
+        ]),
+        Line::from(vec![
+            Span::styled("│  ", outer),
+            Span::styled("●", spark),
+            Span::styled("  │  ", outer),
+            Span::styled(" ▀▀█▄  ██ ", ink),
+            Span::styled("●", spark),
+            Span::styled(" ██  ▀▀▀█▄", ink),
+        ]),
+        Line::from(vec![
+            Span::styled("╰─────╯  ", outer),
+            Span::styled(" ▄▄█▀  ▀█▄▄▄█▀  ▄▄▄█▀", ink),
+        ]),
         Line::from(""),
     ]
 }
@@ -590,12 +605,12 @@ mod tests {
             false,
         );
         assert_eq!(super::onboarding_logo_anchor(&welcome, area), None);
-        assert!(render_text(&welcome, 80, 24).contains("▀█▄"));
+        assert!(render_text(&welcome, 80, 24).contains("▄█▀▀▀█▄"));
 
         welcome.inline_graphics = true;
         let anchor = super::onboarding_logo_anchor(&welcome, area);
         assert!(anchor.is_some());
-        assert!(!render_text(&welcome, 80, 24).contains("▀█▄"));
+        assert!(!render_text(&welcome, 80, 24).contains("▄█▀▀▀█▄"));
 
         welcome.modal = Some(Modal::QuitConfirm);
         assert_eq!(super::onboarding_logo_anchor(&welcome, area), None);
