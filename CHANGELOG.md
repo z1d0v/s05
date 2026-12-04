@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.9] - 2026-12-04
+
+### Added
+
+- **Interactive CLI `--version` banner:** displays the 3-Hop Onion Zero mark alongside an Omarchy-inspired half-block `s05` wordmark on interactive terminals (honoring `--no-color` / `NO_COLOR`) while keeping 1-line machine-readable output when piped.
+
+### Changed
+
+- **3-Hop Onion Zero (`3A`) brand icon:** updated `assets/s05-logo.svg`, `assets/s05-logo.png`, and the non-Kitty onboarding fallback to the square obsidian 3-hop concentric icon with a `#00F782` core.
+
+### Fixed
+
+- **Exact 1:1 square inline onboarding logo & aspect-true previews:** omitted forced `c=` column stretching in Kitty graphics placement (`r={rows}`) and measured actual terminal cell aspect ratios from `window_size()` so the onboarding logo and image previews stay square on any font or DPI.
+- **Onboarding header branding:** updated the onboarding header prefix from `session /` to `s05 /`.
+
 ## [0.9.8] - 2026-12-04
 
 ### Changed
@@ -92,6 +107,7 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.9]: https://github.com/z1d0v/s05/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/z1d0v/s05/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/z1d0v/s05/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/z1d0v/s05/compare/v0.9.5...v0.9.6

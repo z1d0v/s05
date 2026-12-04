@@ -1,7 +1,7 @@
 # Maintainer: z1d0v <142060150+z1d0v@users.noreply.github.com>
 pkgname=s05-bin
 _pkgname=s05
-pkgver=0.9.8
+pkgver=0.9.9
 pkgrel=1
 pkgdesc="Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)"
 arch=('x86_64')
@@ -18,7 +18,7 @@ provides=("${_pkgname}")
 conflicts=("${_pkgname}")
 options=('!debug')
 source=("${_pkgname}-v${pkgver}-x86_64-linux.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-x86_64-linux.tar.gz")
-# Run `updpkgsums` after the v0.9.8 CI release publishes on GitHub.
+# Run `updpkgsums` after the v0.9.9 CI release publishes on GitHub.
 sha256sums=('SKIP')
 
 package() {

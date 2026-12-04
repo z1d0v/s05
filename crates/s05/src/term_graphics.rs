@@ -10,8 +10,8 @@ use ratatui::layout::Rect;
 use sc_core::app::{AppState, Modal};
 use sc_core::theme::Theme;
 use sc_ui::graphics::{
-    encode_kitty_png, encode_kitty_png_native, encode_rgba_png, GraphicsProtocol,
-    KITTY_CLEAR_IMAGES,
+    encode_kitty_png, encode_kitty_png_native, encode_kitty_png_rows, encode_rgba_png,
+    GraphicsProtocol, KITTY_CLEAR_IMAGES,
 };
 use sc_ui::qr::{QrMatrix, QR_QUIET_MODULES};
 use sc_ui::render::onboarding_logo_anchor;
@@ -184,9 +184,7 @@ pub fn sync_inline_graphics(
             if painted.as_ref() == Some(&target) {
                 return;
             }
-            let (_, _, draw_cols, draw_rows) =
-                fit_image_cells(INTRO_LOGO_PNG, col, row, cols, rows);
-            let seq = encode_kitty_png(INTRO_LOGO_PNG, draw_cols, draw_rows);
+            let seq = encode_kitty_png_rows(INTRO_LOGO_PNG, rows);
             let mut out = io::stdout();
             let _ = out.write_all(KITTY_CLEAR_IMAGES.as_bytes());
             let _ = write!(out, "\x1b7\x1b[{row};{col}H{seq}\x1b8");
@@ -296,18 +294,34 @@ fn parse_png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// Fit an image inside `(col, row, cols, rows)` preserving aspect ratio (assuming ~1:2 cell ratio).
+/// Measure the host terminal's actual `cell_height / cell_width` pixel ratio,
+/// falling back to `2.0` if pixel dimensions are unavailable.
+fn terminal_cell_aspect() -> f64 {
+    if let Ok(ws) = crossterm::terminal::window_size() {
+        if ws.width > 0 && ws.height > 0 && ws.columns > 0 && ws.rows > 0 {
+            let cw = f64::from(ws.width) / f64::from(ws.columns);
+            let ch = f64::from(ws.height) / f64::from(ws.rows);
+            if cw > 0.0 && ch > 0.0 {
+                return (ch / cw).clamp(1.2, 3.5);
+            }
+        }
+    }
+    2.0
+}
+
+/// Fit an image inside `(col, row, cols, rows)` preserving pixel aspect ratio.
 fn fit_image_cells(png: &[u8], col: u16, row: u16, cols: u16, rows: u16) -> (u16, u16, u16, u16) {
     let Some((pw, ph)) = parse_png_dimensions(png) else {
         return (col, row, cols, rows);
     };
+    let aspect = terminal_cell_aspect();
     let w = f64::from(pw);
     let h = f64::from(ph);
     let box_w = f64::from(cols);
-    let box_h = f64::from(rows) * 2.0;
+    let box_h = f64::from(rows) * aspect;
     let scale = (box_w / w).min(box_h / h);
     let fit_cols = (w * scale).round().clamp(1.0, box_w) as u16;
-    let fit_rows = ((h * scale) / 2.0).round().clamp(1.0, f64::from(rows)) as u16;
+    let fit_rows = ((h * scale) / aspect).round().clamp(1.0, f64::from(rows)) as u16;
     let draw_col = col.saturating_add(cols.saturating_sub(fit_cols) / 2);
     let draw_row = row.saturating_add(rows.saturating_sub(fit_rows) / 2);
     (draw_col, draw_row, fit_cols, fit_rows)

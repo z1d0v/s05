@@ -91,6 +91,32 @@ pub fn encode_kitty_png(png_bytes: &[u8], cols: u16, rows: u16) -> String {
     out
 }
 
+/// Encode PNG bytes scaled to `rows` terminal rows while omitting `c=` so Kitty/Ghostty/WezTerm
+/// compute width from the image's exact native aspect ratio (zero stretching on non-1:2 fonts).
+pub fn encode_kitty_png_rows(png_bytes: &[u8], rows: u16) -> String {
+    let b64 = base64_encode(png_bytes);
+    let bytes = b64.as_bytes();
+    let chunk_size = 4096;
+    let mut out = String::with_capacity(b64.len() + 128);
+    let mut offset = 0;
+    let mut first = true;
+    while offset < bytes.len() {
+        let end = (offset + chunk_size).min(bytes.len());
+        let more = usize::from(end < bytes.len());
+        let part = std::str::from_utf8(&bytes[offset..end]).unwrap_or("");
+        if first {
+            out.push_str(&format!(
+                "\x1b_Ga=T,f=100,t=d,r={rows},C=1,q=2,m={more};{part}\x1b\\"
+            ));
+            first = false;
+        } else {
+            out.push_str(&format!("\x1b_Gm={more};{part}\x1b\\"));
+        }
+        offset = end;
+    }
+    out
+}
+
 /// Encode PNG bytes at their exact native 1:1 pixel dimensions (`C=1` does not
 /// advance the cursor, `q=2` suppresses terminal replies) so square QR images
 /// render mathematically square regardless of terminal font aspect ratio.

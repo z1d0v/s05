@@ -117,7 +117,7 @@ import re
 plain = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", raw)
 assert rc == 0, f"expected exit 0, got {rc}"
 assert "Terminal with limited capabilities." in plain, "missing capability gate"
-assert "s05 v0.9.8" in plain, "missing welcome card"
+assert "s05 v0.9.9" in plain, "missing welcome card"
 assert "Note to Self" in plain, "missing Note to Self from live s05-client"
 assert "s05 / Note to Self" in plain, "expected startup to auto-open latest chat with side bar"
 assert "Esc: chat" in plain, "expected side bar focused shortcuts on startup"

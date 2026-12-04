@@ -1422,12 +1422,12 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
     client.core.set_retrieve_interval(5s);
     client.core.call_get([] {});
     apply_saved_display_name(client);
-    // Publish our client metadata (s05 v0.9.8 + host description) for Protocol v2 Device Groups.
+    // Publish our client metadata (s05 v0.9.9 + host description) for Protocol v2 Device Groups.
     try {
         auto [self_dev, _registered] = client.core.devices.device_info(session::await);
         auto updated = self_dev;
         updated.type = session::core::device::Type::Session_CLI;
-        updated.version = {0, 9, 8};
+        updated.version = {0, 9, 9};
         char host_buf[128] = {};
         if (::gethostname(host_buf, sizeof(host_buf) - 1) == 0 && host_buf[0] != '\0') {
             updated.description = truncate_utf8(single_line("s05 (" + std::string{host_buf} + ")"), 64);

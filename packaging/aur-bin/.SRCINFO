@@ -1,6 +1,6 @@
 pkgbase = s05-bin
 	pkgdesc = Unofficial keyboard-first terminal client and JSON CLI for Session (prebuilt binary)
-	pkgver = 0.9.8
+	pkgver = 0.9.9
 	pkgrel = 1
 	url = https://github.com/z1d0v/s05
 	arch = x86_64
@@ -14,7 +14,7 @@ pkgbase = s05-bin
 	provides = s05
 	conflicts = s05
 	options = !debug
-	source = s05-v0.9.8-x86_64-linux.tar.gz::https://github.com/z1d0v/s05/releases/download/v0.9.8/s05-v0.9.8-x86_64-linux.tar.gz
+	source = s05-v0.9.9-x86_64-linux.tar.gz::https://github.com/z1d0v/s05/releases/download/v0.9.9/s05-v0.9.9-x86_64-linux.tar.gz
 	sha256sums = SKIP
 
 pkgname = s05-bin
