@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Interactive CLI `--version` banner:** displays the 3-Hop Onion Zero mark alongside an Omarchy-inspired half-block `s05` wordmark on interactive terminals (honoring `--no-color` / `NO_COLOR`) while keeping 1-line machine-readable output when piped.
+- **Interactive CLI `--version` banner:** displays the real 1:1 square `s05` 3-Hop Onion Zero logo inline on Kitty/Ghostty/WezTerm (with a matching 4-row hairline emblem fallback on non-Kitty, `tmux`, narrow, or `--no-color` / `NO_COLOR` terminals) locked beside clean version metadata while keeping 1-line machine-readable output when piped.
 
 ### Changed
 

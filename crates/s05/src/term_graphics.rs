@@ -47,6 +47,39 @@ pub enum PaintedGraphic {
     },
 }
 
+/// Print the interactive `--version` lockup: real 1:1 square `s05-logo.png`
+/// inline on the left for Kitty/Ghostty/WezTerm, or the matching 4-row hairline
+/// emblem fallback on non-Kitty, tmux, narrow, or `--no-color` terminals.
+pub fn write_version_banner(out: &mut impl Write, color: bool) {
+    let term = std::env::var("TERM").unwrap_or_default();
+    let term_program = std::env::var("TERM_PROGRAM").unwrap_or_default();
+    let kitty_env = std::env::var_os("KITTY_WINDOW_ID").is_some();
+    let in_tmux = std::env::var_os("TMUX").is_some();
+    let use_kitty = color
+        && !in_tmux
+        && sc_ui::graphics::detect_graphics_protocol(&term, &term_program, kitty_env)
+            == GraphicsProtocol::Kitty;
+    if use_kitty {
+        let rows = sc_cli::VERSION_BANNER_ROWS;
+        let aspect = terminal_cell_aspect();
+        let logo_cols = (f64::from(rows) * aspect).ceil() as usize;
+        let gutter = 2 + logo_cols + 3;
+        let term_cols = crossterm::terminal::window_size()
+            .ok()
+            .map(|ws| usize::from(ws.columns))
+            .unwrap_or(0);
+        if term_cols == 0 || term_cols >= gutter + sc_cli::VERSION_BANNER_RIGHT_WIDTH {
+            let body = sc_cli::version_banner_gutter(gutter, true);
+            let seq = encode_kitty_png_rows(INTRO_LOGO_PNG, rows);
+            let _ = write!(out, "\n{body}\x1b[{rows}A\x1b[3G{seq}\x1b[{rows}B\r\n");
+            let _ = out.flush();
+            return;
+        }
+    }
+    let _ = write!(out, "{}", sc_cli::version_banner(color));
+    let _ = out.flush();
+}
+
 /// Clear any active inline Kitty graphic placement.
 pub fn clear_inline_graphic(painted: &mut Option<PaintedGraphic>) {
     if painted.take().is_some() {

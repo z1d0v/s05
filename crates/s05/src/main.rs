@@ -25,7 +25,7 @@ mod workspace_effects;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
-use sc_cli::{classify_argv, version_banner, Action};
+use sc_cli::{classify_argv, Action};
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
                 let no_color = decision.no_color
                     || decision.color == "never"
                     || std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-                let _ = write!(out, "{}", version_banner(!no_color));
+                term_graphics::write_version_banner(&mut out, !no_color);
             } else {
                 let _ = write!(out, "{}", decision.message);
             }
