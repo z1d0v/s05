@@ -1,4 +1,4 @@
-# <img src="assets/s05-logo.svg" width="36" height="36" align="center" alt="s05 logo" /> s05
+# <img src="assets/s05-logo.svg" width="32" height="32" align="absmiddle" alt="s05 logo" /> s05
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
