@@ -247,11 +247,7 @@ fn onboarding_logo_card_lines(screen: &OnboardingScreen, p: Palette) -> Option<V
             Line::from("k  No password (desktop keyring)"),
         ]),
         OnboardingScreen::Welcome { selected } => {
-            let items = [
-                "Create new account (c)",
-                "Link existing account (l)",
-                "Quit (q)",
-            ];
+            let items = ["Create new account (c)", "Link existing account (l)"];
             let mut lines = vec![
                 Line::from(Span::styled(
                     "Unofficial terminal client for Session.",
@@ -522,7 +518,8 @@ mod tests {
                 assert!(text.contains("Unofficial terminal client for Session."));
                 assert!(text.contains("Create new account (c)"));
                 assert!(text.contains("Link existing account (l)"));
-                assert!(text.contains("Quit (q)"));
+                assert!(!text.contains("Quit (q)"));
+                assert!(text.contains("q: quit"));
             }
 
             let mut unlink = AppState::new(
@@ -583,13 +580,13 @@ mod tests {
         );
         assert_eq!(super::onboarding_logo_anchor(&welcome, area), None);
         let fallback_text = render_text(&welcome, 80, 24);
-        assert!(fallback_text.contains("╭───────  ╮"));
+        assert!(fallback_text.contains("╭─────  ╮"));
         assert!(fallback_text.contains("Unofficial terminal client for Session."));
 
         welcome.inline_graphics = true;
         let anchor = super::onboarding_logo_anchor(&welcome, area);
-        assert_eq!(anchor.map(|(_, _, cols, rows)| (cols, rows)), Some((11, 5)));
-        assert!(!render_text(&welcome, 80, 24).contains("╭───────  ╮"));
+        assert_eq!(anchor.map(|(_, _, cols, rows)| (cols, rows)), Some((11, 4)));
+        assert!(!render_text(&welcome, 80, 24).contains("╭─────  ╮"));
 
         // Narrow terminals fall back cleanly to single-column without a side logo.
         let narrow = ratatui::layout::Rect::new(0, 0, 44, 16);

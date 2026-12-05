@@ -132,12 +132,8 @@ pub(crate) fn handle_action(
             _ => Vec::new(),
         },
         OnboardingScreen::Welcome { selected } => match key {
-            GateKey::Char('j') | GateKey::Down => {
-                *selected = (*selected + 1) % 3;
-                Vec::new()
-            }
-            GateKey::Char('k') | GateKey::Up => {
-                *selected = (*selected + 2) % 3;
+            GateKey::Char('j') | GateKey::Down | GateKey::Char('k') | GateKey::Up => {
+                *selected = (*selected + 1) % 2;
                 Vec::new()
             }
             GateKey::Char('c') => {
@@ -172,17 +168,13 @@ pub(crate) fn handle_action(
                     };
                     Vec::new()
                 }
-                1 => {
+                _ => {
                     *notice = None;
                     *screen = OnboardingScreen::LinkPhrase {
                         input: Zeroizing::new(String::new()),
                         focused: true,
                         revealed: false,
                     };
-                    Vec::new()
-                }
-                _ => {
-                    *modal = Some(Modal::QuitConfirm);
                     Vec::new()
                 }
             },
