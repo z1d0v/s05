@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - name: Verify version, patches, and hygiene
+      - name: Verify version, fork pin, and hygiene
         run: |
           scripts/check-native-sync.sh
           scripts/public-scan.sh
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/s05/native
-          key: native-x86_64-ubuntu2404-${{ hashFiles('native/LIBSESSION_COMMIT', 'native/patches/SHA256SUMS', 'native/CMakeLists.txt') }}
+          key: native-x86_64-ubuntu2404-${{ hashFiles('native/LIBSESSION_COMMIT', 'native/CMakeLists.txt') }}
           restore-keys: |
             native-x86_64-ubuntu2404-
       - name: Build pinned s05-client and run native tests

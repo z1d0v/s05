@@ -180,7 +180,16 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
 
         if helper_rx.is_none() && restart_at.is_none() && state.account().is_some() {
             helper_ready = false;
-            helper_rx = runner.ensure_live_client();
+            if let Some((rx, already_ready)) = runner.take_or_spawn_live_client() {
+                helper_rx = Some(rx);
+                if already_ready {
+                    helper_ready = true;
+                    let id = runner.next_cmd_id("list");
+                    let _ = runner
+                        .send_helper(&HelperCommand::ListConversations { id })
+                        .await;
+                }
+            }
         }
 
         tokio::select! {

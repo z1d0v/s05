@@ -1,6 +1,8 @@
 // Out-of-process libsession helper spawned by s05 over stdio pipes + fd 3.
-// The 16-byte account seed arrives strictly on S05_CLIENT_SEED_FD (fd 3).
-// The client database is ChaCha20-encrypted with a key derived from that seed.
+// The independent 32-byte database encryption key arrives strictly on
+// S05_CLIENT_KEY_FD (fd 3). An existing 16-byte recovery seed is passed only
+// once on restore via S05_CLIENT_RESTORE_SEED_FD (fd 4) and never stored
+// outside libsession's ChaCha20-encrypted client.sqlite.
 // This binary does not read argv secrets or a keyring.
 #include "send-state.hpp"
 #include <fcntl.h>
@@ -30,6 +32,7 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -192,10 +195,39 @@ void replace_unreadable_client_db(const fs::path& db_path) {
     move_aside(fs::path{db_path.string() + "-shm"});
 }
 
-std::array<std::byte, 32> read_seed() {
-    const char* fd_text = std::getenv("S05_CLIENT_SEED_FD");
+std::array<std::byte, 32> read_db_key() {
+    const char* fd_text = std::getenv("S05_CLIENT_KEY_FD");
     if (!fd_text || !*fd_text) {
-        fail("missing-seed-fd");
+        fail("missing-key-fd");
+    }
+    int fd = std::atoi(fd_text);
+    std::array<std::byte, 32> key{};
+    std::size_t got = 0;
+    while (got < key.size()) {
+        ssize_t n = ::read(fd, key.data() + got, key.size() - got);
+        if (n < 0) {
+            sodium_memzero(key.data(), key.size());
+            fail("key-read");
+        }
+        if (n == 0) {
+            break;
+        }
+        got += static_cast<std::size_t>(n);
+    }
+    char extra = 0;
+    ssize_t more = ::read(fd, &extra, 1);
+    ::close(fd);
+    if (got != key.size() || more > 0) {
+        sodium_memzero(key.data(), key.size());
+        fail("key-length");
+    }
+    return key;
+}
+
+std::optional<std::array<std::byte, 32>> read_optional_restore_seed() {
+    const char* fd_text = std::getenv("S05_CLIENT_RESTORE_SEED_FD");
+    if (!fd_text || !*fd_text) {
+        return std::nullopt;
     }
     int fd = std::atoi(fd_text);
     std::array<std::byte, 16> entropy{};
@@ -203,6 +235,7 @@ std::array<std::byte, 32> read_seed() {
     while (got < entropy.size()) {
         ssize_t n = ::read(fd, entropy.data() + got, entropy.size() - got);
         if (n < 0) {
+            sodium_memzero(entropy.data(), entropy.size());
             fail("seed-read");
         }
         if (n == 0) {
@@ -214,26 +247,13 @@ std::array<std::byte, 32> read_seed() {
     ssize_t more = ::read(fd, &extra, 1);
     ::close(fd);
     if (got != entropy.size() || more > 0) {
+        sodium_memzero(entropy.data(), entropy.size());
         fail("seed-length");
     }
     std::array<std::byte, 32> seed{};
     std::memcpy(seed.data(), entropy.data(), entropy.size());
     sodium_memzero(entropy.data(), entropy.size());
     return seed;
-}
-
-std::array<std::byte, 32> database_key(const std::array<std::byte, 32>& seed) {
-    std::array<std::byte, 32> key{};
-    if (crypto_generichash(
-                reinterpret_cast<unsigned char*>(key.data()),
-                key.size(),
-                reinterpret_cast<const unsigned char*>(seed.data()),
-                seed.size(),
-                reinterpret_cast<const unsigned char*>(kDomain.data()),
-                kDomain.size()) != 0) {
-        fail("database-key");
-    }
-    return key;
 }
 
 void refuse_plaintext_database(const fs::path& path) {
@@ -647,8 +667,10 @@ void emit_synced_contacts(session::client::Client& client) {
                     continue;
                 }
                 int64_t before = 0;
-                if (auto stamp = book.forget_before(entry.session_id)) {
-                    before = *stamp;
+                if (auto stamp = client.core.globals.get_integer("s05.forget_before." + entry.session_id)) {
+                    if (*stamp > 0) {
+                        before = *stamp;
+                    }
                 }
                 // Key d is seconds. The screen compares milliseconds.
                 const int64_t standard = entry.delete_before.time_since_epoch().count();
@@ -981,15 +1003,89 @@ void remember_blocked(const std::string& sender, bool blocked) {
     }
 }
 
+bool parse_positive_ms(std::string_view text, int64_t& out) {
+    if (text.empty()) {
+        return false;
+    }
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    auto parsed = std::from_chars(begin, end, out);
+    return parsed.ec == std::errc{} && parsed.ptr == end && out > 0;
+}
+
+std::optional<std::vector<std::pair<int64_t, std::optional<int64_t>>>> load_local_block_windows(
+        session::client::Client& client, const std::string& id) {
+    auto raw = client.core.globals.get_text("s05.block_windows." + id);
+    if (!raw) {
+        return std::nullopt;
+    }
+    std::vector<std::pair<int64_t, std::optional<int64_t>>> out;
+    std::string_view text{*raw};
+    while (!text.empty()) {
+        const auto comma = text.find(',');
+        const auto piece = text.substr(0, comma == std::string_view::npos ? text.size() : comma);
+        text.remove_prefix(std::min(text.size(), piece.size() + (comma == std::string_view::npos ? 0 : 1)));
+        const auto dash = piece.find('-');
+        if (dash == std::string_view::npos || dash == 0) {
+            continue;
+        }
+        int64_t start = 0;
+        if (!parse_positive_ms(piece.substr(0, dash), start)) {
+            continue;
+        }
+        const auto end_text = piece.substr(dash + 1);
+        if (end_text.empty()) {
+            out.emplace_back(start, std::nullopt);
+            continue;
+        }
+        int64_t end = 0;
+        if (!parse_positive_ms(end_text, end) || end < start) {
+            continue;
+        }
+        out.emplace_back(start, end);
+    }
+    return out;
+}
+
+void save_local_block_windows(
+        session::client::Client& client,
+        const std::string& id,
+        const std::vector<std::pair<int64_t, std::optional<int64_t>>>& windows) {
+    const std::string key = "s05.block_windows." + id;
+    if (windows.empty()) {
+        client.core.globals.erase(key);
+        return;
+    }
+    std::string encoded;
+    for (const auto& [start, end] : windows) {
+        if (start <= 0) {
+            continue;
+        }
+        if (end && *end < start) {
+            continue;
+        }
+        if (!encoded.empty()) {
+            encoded.push_back(',');
+        }
+        encoded += std::to_string(start);
+        encoded.push_back('-');
+        if (end) {
+            encoded += std::to_string(*end);
+        }
+    }
+    if (encoded.empty()) {
+        client.core.globals.erase(key);
+    } else {
+        client.core.globals.set(key, encoded);
+    }
+}
+
 nlohmann::json block_window_frame(session::client::Client& client, const std::string& id) {
     nlohmann::json windows = nlohmann::json::array();
     bool present = false;
     try {
-        client.core.call_get([&] {
-            auto record = client.core.configs.contacts().block_windows(id);
-            if (!record) {
-                return;
-            }
+        auto record = load_local_block_windows(client, id);
+        if (record) {
             present = true;
             for (const auto& [start, end] : *record) {
                 nlohmann::json row = nlohmann::json::array();
@@ -997,7 +1093,7 @@ nlohmann::json block_window_frame(session::client::Client& client, const std::st
                 row.push_back(end ? nlohmann::json(*end) : nlohmann::json(nullptr));
                 windows.push_back(std::move(row));
             }
-        });
+        }
     } catch (...) {
         present = false;
     }
@@ -1014,15 +1110,18 @@ void drop_expired_windows(std::vector<std::pair<int64_t, std::optional<int64_t>>
     }), windows.end());
 }
 
-// The cutoff is a hide time in the contacts config. It does not delete swarm messages.
+// Device-local hide cutoff stored in libsession's encrypted globals KV store.
+// Never writes non-standard keys into the synced Contacts swarm config.
 void write_forget_before(session::client::Client& client, const std::string& id, int64_t at) {
     if (at <= 0 || id.empty()) {
         return;
     }
     try {
-        client.core.call_get([&] {
-            client.core.configs.contacts().set_forget_before(id, at);
-        });
+        const std::string key = "s05.forget_before." + id;
+        const auto current = client.core.globals.get_integer(key);
+        if (!current || at > *current) {
+            client.core.globals.set(key, at);
+        }
     } catch (...) {
     }
 }
@@ -1032,20 +1131,17 @@ void write_block_windows(session::client::Client& client, const std::string& id,
         at = session::epoch_ms(session::clock_now_ms());
     }
     try {
-        client.core.call_get([&] {
-            auto& contacts = client.core.configs.contacts();
-            auto record = contacts.block_windows(id);
-            auto windows = record ? *record : std::vector<std::pair<int64_t, std::optional<int64_t>>>{};
-            if (blocked) {
-                if (windows.empty() || windows.back().second) {
-                    windows.emplace_back(at, std::nullopt);
-                }
-            } else if (!windows.empty() && !windows.back().second) {
-                windows.back().second = at;
+        auto record = load_local_block_windows(client, id);
+        auto windows = record ? *record : std::vector<std::pair<int64_t, std::optional<int64_t>>>{};
+        if (blocked) {
+            if (windows.empty() || windows.back().second) {
+                windows.emplace_back(at, std::nullopt);
             }
-            drop_expired_windows(windows, at);
-            contacts.set_block_windows(id, windows);
-        });
+        } else if (!windows.empty() && !windows.back().second) {
+            windows.back().second = at;
+        }
+        drop_expired_windows(windows, at);
+        save_local_block_windows(client, id, windows);
     } catch (...) {
     }
 }
@@ -1082,50 +1178,36 @@ void fill_request_response(SessionProtos::Content& content, session::client::Cli
     });
 }
 
-// b is the authority. A foreign unblock closes an open window. A foreign block opens one.
+// Standard contacts `b` bit is the authority; local block windows are stored
+// strictly in libsession's encrypted globals KV store (never in synced Contacts).
 void align_block_windows(session::client::Client& client, const std::string& id, bool blocked, int64_t at) {
     if (at <= 0) {
         at = session::epoch_ms(session::clock_now_ms());
     }
     try {
-        client.core.call_get([&] {
-            auto& contacts = client.core.configs.contacts();
-            auto record = contacts.block_windows(id);
-            if (!record && !blocked) {
-                return;
-            }
-            auto windows = record ? *record : std::vector<std::pair<int64_t, std::optional<int64_t>>>{};
-            bool changed = false;
-            if (blocked) {
-                if (windows.empty() || windows.back().second) {
-                    windows.emplace_back(at, std::nullopt);
-                    changed = true;
-                }
-            } else if (!windows.empty()) {
-                const int64_t start = windows.back().first;
-                const auto stamp = client.core.configs.contact_unblocked_at(id);
-                const bool have = stamp && *stamp >= start;
-                const int64_t bounded = have ? (*stamp <= at ? *stamp : at) : start;
-                if (!windows.back().second) {
-                    windows.back().second = bounded;
-                    changed = true;
-                } else if (have && *stamp > start && *windows.back().second == start) {
-                    windows.back().second = bounded;
-                    changed = true;
-                } else if (have && *stamp < *windows.back().second && bounded > start && bounded < *windows.back().second) {
-                    windows.back().second = bounded;
-                    changed = true;
-                }
-            }
-            const auto size = windows.size();
-            drop_expired_windows(windows, at);
-            if (windows.size() != size) {
+        auto record = load_local_block_windows(client, id);
+        if (!record && !blocked) {
+            return;
+        }
+        auto windows = record ? *record : std::vector<std::pair<int64_t, std::optional<int64_t>>>{};
+        bool changed = false;
+        if (blocked) {
+            if (windows.empty() || windows.back().second) {
+                windows.emplace_back(at, std::nullopt);
                 changed = true;
             }
-            if (changed) {
-                contacts.set_block_windows(id, windows);
-            }
-        });
+        } else if (!windows.empty() && !windows.back().second) {
+            windows.back().second = at;
+            changed = true;
+        }
+        const auto size = windows.size();
+        drop_expired_windows(windows, at);
+        if (windows.size() != size) {
+            changed = true;
+        }
+        if (changed) {
+            save_local_block_windows(client, id, windows);
+        }
     } catch (...) {
     }
 }
@@ -1415,7 +1497,7 @@ void apply_saved_display_name(session::client::Client& client) {
     client.set_display_name(saved, session::await);
 }
 
-int serve_loop(session::client::Client& client, const fs::path& db_path, std::array<std::byte, 32>& seed) {
+int serve_loop(session::client::Client& client, const fs::path& db_path) {
     std::signal(SIGTERM, on_serve_signal);
     std::signal(SIGINT, on_serve_signal);
     std::signal(SIGPIPE, SIG_IGN);
@@ -1961,7 +2043,6 @@ int serve_loop(session::client::Client& client, const fs::path& db_path, std::ar
                     if (auto* net = client.core.network()) {
                         net_connected =
                                 net->get_status() == session::network::ConnectionStatus::connected;
-                        https_fallback = net->is_https_fallback();
                     }
                     retrieving = client.core.is_retrieving();
                     completed_retrieves = client.core.completed_retrieves();
@@ -3208,6 +3289,27 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 }
                 continue;
             }
+            if (command.value("c", "") == "reveal_mnemonic") {
+                const std::string id = command.value("id", "");
+                nlohmann::json res = {{"e", "mnemonic"}, {"id", id}, {"ok", false}};
+                try {
+                    auto mnem = client.core.globals.seed_mnemonic();
+                    std::string words;
+                    for (auto w : mnem.open()) {
+                        if (!words.empty()) {
+                            words.push_back(' ');
+                        }
+                        words.append(w.data(), w.size());
+                    }
+                    res["ok"] = true;
+                    res["words"] = words;
+                    sodium_memzero(words.data(), words.size());
+                } catch (const std::exception& ex) {
+                    res["error"] = ex.what();
+                }
+                emit_frame(res);
+                continue;
+            }
             if (command.value("c", "") == "remove_photo") {
                 const std::string id = command.value("id", "");
                 nlohmann::json res = {{"e", "photo_set"}, {"id", id}, {"ok", false}, {"hasPhoto", false}};
@@ -3635,7 +3737,6 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
     }
     join_async_workers();
     emit_frame({{"e", "bye"}});
-    sodium_memzero(seed.data(), seed.size());
     return 0;
 }
 
@@ -3720,8 +3821,8 @@ int run() {
     }
     const fs::path db_path{db_text};
     fs::create_directories(db_path.parent_path());
-    auto seed = read_seed();
-    auto key = database_key(seed);
+    auto key = read_db_key();
+    auto restore_seed = read_optional_restore_seed();
     session::client::Client* live_client = nullptr;
     auto open_client = [&] {
         session::client::callbacks callbacks;
@@ -3862,12 +3963,20 @@ int run() {
                 present_added(live_client, message, request);
             }
         };
+        if (restore_seed) {
+            return std::unique_ptr<session::client::Client>(new session::client::Client{
+                    db_path,
+                    std::move(callbacks),
+                    session::sqlite::Encryption::ChaCha20,
+                    session::sqlite::raw_key{key},
+                    session::core::predefined_seed{std::span<const std::byte, 32>{*restore_seed}},
+            });
+        }
         return std::unique_ptr<session::client::Client>(new session::client::Client{
                 db_path,
                 std::move(callbacks),
                 session::sqlite::Encryption::ChaCha20,
                 session::sqlite::raw_key{key},
-                session::core::predefined_seed{std::span<const std::byte, 32>{seed}},
         });
     };
     std::unique_ptr<session::client::Client> opened;
@@ -3877,7 +3986,7 @@ int run() {
         if (!not_a_database(ex)) {
             throw;
         }
-        // The file belongs to another account's key. Replace it and start clean.
+        // The file belongs to another key (or pre-migration seed-derived key). Replace cleanly.
         replace_unreadable_client_db(db_path);
         opened = open_client();
     } catch (const std::exception& ex) {
@@ -3890,6 +3999,10 @@ int run() {
     live_client = opened.get();
     session::client::Client& client = *opened;
     sodium_memzero(key.data(), key.size());
+    if (restore_seed) {
+        sodium_memzero(restore_seed->data(), restore_seed->size());
+        restore_seed.reset();
+    }
     refuse_plaintext_database(db_path);
     const auto session_id = client.core.globals.session_id_hex();
     serving = std::getenv("S05_CLIENT_SERVE") != nullptr;
@@ -3898,14 +4011,12 @@ int run() {
         std::cout << "session_id " << session_id << "\n";
     }
     if (std::getenv("S05_CLIENT_CHECK")) {
-        sodium_memzero(seed.data(), seed.size());
         std::cout << "check ok\n";
         return 0;
     }
     if (std::getenv("S05_CLIENT_PROFILE_CHECK")) {
         apply_saved_display_name(client);
         std::cout << "profile " << client.display_name(session::await) << "\n";
-        sodium_memzero(seed.data(), seed.size());
         return 0;
     }
     if (const char* contact_id = std::getenv("S05_CLIENT_CONTACT_CHECK")) {
@@ -3934,7 +4045,6 @@ int run() {
         }
         std::cout << "blocked " << (blocked ? 1 : 0) << "\n";
         std::cout << "messages " << count << "\n";
-        sodium_memzero(seed.data(), seed.size());
         return 0;
     }
     if (const char* page_count = std::getenv("S05_CLIENT_PAGE_CHECK")) {
@@ -3962,13 +4072,11 @@ int run() {
             }
         }
         std::cout << "paged " << got << "\n";
-        sodium_memzero(seed.data(), seed.size());
         return got == count ? 0 : 1;
     }
     if (serving) {
-        return serve_loop(client, db_path, seed);
+        return serve_loop(client, db_path);
     }
-    sodium_memzero(seed.data(), seed.size());
     fail("serve-mode-required");
     return 1;
 }

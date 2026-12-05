@@ -44,6 +44,7 @@ async fn helper_frame_round_trip_on_disposable_store() {
         rename: false,
     };
 
+    let db_key: [u8; 32] = [0x42; 32];
     let original_seed: [u8; 16] = [
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x01,
@@ -52,12 +53,12 @@ async fn helper_frame_round_trip_on_disposable_store() {
         panic!("session_id_from_seed failed");
     };
     let mut seed = original_seed;
-    let Ok((mut client, mut events)) = LiveClient::spawn(&config, &mut seed) else {
+    let Ok((mut client, mut events)) = LiveClient::spawn(&config, &db_key, Some(&mut seed)) else {
         let _ = std::fs::remove_dir_all(&tmp_root);
         panic!("LiveClient::spawn failed");
     };
 
-    // Seed buffer must be zeroized immediately after fd-3 handoff.
+    // One-time restore seed buffer must be zeroized immediately after fd-4 handoff.
     assert_eq!(seed, [0u8; 16]);
 
     let mut ready_id = String::new();
@@ -193,5 +194,56 @@ async fn helper_frame_round_trip_on_disposable_store() {
     assert!(saw_search, "expected search_results reply");
 
     assert!(client.shutdown().await.is_ok());
+
+    // 5. Reopen existing client.sqlite with ONLY db_key on fd 3 (no seed!) and
+    // verify libsession retains the same identity and can reveal the 13-word mnemonic.
+    let Ok((mut reopened, mut reopened_events)) = LiveClient::spawn(&config, &db_key, None) else {
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        panic!("LiveClient::spawn reopen without seed failed");
+    };
+    let mut reopened_id = String::new();
+    let reopen_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while tokio::time::Instant::now() < reopen_deadline {
+        let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_secs(5), reopened_events.recv()).await
+        else {
+            break;
+        };
+        if let HelperEvent::Ready { session_id, .. } = ev {
+            reopened_id = session_id;
+            break;
+        }
+    }
+    assert_eq!(reopened_id, expected_rust_id);
+
+    assert!(reopened
+        .send_command(&HelperCommand::RevealMnemonic {
+            id: "mnem-1".to_string(),
+        })
+        .await
+        .is_ok());
+    let mut saw_mnemonic = false;
+    let mnem_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < mnem_deadline {
+        let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_secs(2), reopened_events.recv()).await
+        else {
+            break;
+        };
+        if let HelperEvent::Mnemonic { id, ok, words, .. } = ev {
+            if id == "mnem-1" {
+                assert!(ok);
+                assert_eq!(
+                    words.as_deref().unwrap_or("").split_whitespace().count(),
+                    13
+                );
+                saw_mnemonic = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_mnemonic, "expected 13-word mnemonic reply");
+
+    assert!(reopened.shutdown().await.is_ok());
     let _ = std::fs::remove_dir_all(&tmp_root);
 }

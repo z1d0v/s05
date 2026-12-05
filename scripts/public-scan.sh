@@ -56,7 +56,7 @@ if grep -rn 'force_v2' crates/ --include='*.rs' 2>/dev/null; then
 fi
 
 # 4. No swarm delete outside explicit delete_message_everywhere.
-if grep -rnE 'delete_all_messages|delete_from_swarm' crates/ native/patches/ --include='*.rs' --include='*.patch' 2>/dev/null; then
+if grep -rnE --exclude-dir='.cache' --exclude-dir='.build' --exclude-dir='.local' 'delete_all_messages|delete_from_swarm' crates/ native/ --include='*.rs' --include='*.cpp' --include='*.hpp' 2>/dev/null; then
   echo "public-scan: automatic swarm delete is forbidden" >&2
   fail=1
 fi

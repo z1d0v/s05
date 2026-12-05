@@ -239,11 +239,7 @@ async fn listen_standalone(
             return 1;
         }
     };
-    let Ok(Some(mut seed)) = store.db.read_seed() else {
-        let _ = store.lock();
-        eprintln!("Account seed missing.");
-        return 1;
-    };
+    let mut legacy_seed = store.db.read_seed().ok().flatten();
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
         eprintln!("s05-client binary not found.");
@@ -257,14 +253,19 @@ async fn listen_standalone(
         display_name: (!account.display_name.is_empty()).then_some(account.display_name),
         rename: false,
     };
-    let (mut client, mut events) = match LiveClient::spawn(&cfg, &mut seed) {
-        Ok(pair) => pair,
-        Err(err) => {
-            let _ = store.lock();
-            eprintln!("{err}");
-            return 1;
-        }
-    };
+    let had_legacy_seed = legacy_seed.is_some();
+    let (mut client, mut events) =
+        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let _ = store.lock();
+                eprintln!("{err}");
+                return 1;
+            }
+        };
+    if had_legacy_seed {
+        let _ = store.db.clear_seed();
+    }
 
     let ready_limit = Instant::now() + Duration::from_secs(15);
     let ready_deadline = deadline.map_or(ready_limit, |d| d.min(ready_limit));

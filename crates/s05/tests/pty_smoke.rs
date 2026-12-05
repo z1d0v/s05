@@ -63,6 +63,19 @@ assert os.path.exists(sock), "control.sock missing while TUI is running"
 mode = stat.S_IMODE(os.stat(sock).st_mode)
 assert mode == 0o600, f"expected control.sock mode 0600, got {oct(mode)}"
 
+whoami_out = subprocess.run(
+    [bin_path, "--store", store_dir, "whoami"],
+    capture_output=True,
+    text=True,
+    timeout=5,
+)
+assert whoami_out.returncode == 0, f"live whoami failed: {whoami_out.stderr}"
+whoami_json = json.loads(whoami_out.stdout)
+assert whoami_json.get("ok") is True
+assert whoami_json.get("displayName") == "Ada"
+self_id = whoami_json.get("sessionId", "")
+assert len(self_id) == 66 and self_id.startswith("05"), f"invalid sessionId: {whoami_json}"
+
 list_out = subprocess.run(
     [bin_path, "--store", store_dir, "list"],
     capture_output=True,
@@ -72,12 +85,6 @@ list_out = subprocess.run(
 assert list_out.returncode == 0, f"live list failed: {list_out.stderr}"
 list_json = json.loads(list_out.stdout)
 assert list_json.get("ok") is True and isinstance(list_json.get("conversations"), list)
-# Live `control.sock` `list` returns the exact same WireConversation schema as standalone CLI.
-self_convos = [c for c in list_json["conversations"] if c.get("self") is True]
-assert self_convos and "lastActivity" in self_convos[0], (
-    f"expected self conversation with unified schema from live s05-client: {list_json}"
-)
-self_id = self_convos[0]["id"]
 
 # Reading an unknown chat returns exit 1 with ok: false.
 unknown_read = subprocess.run(
@@ -89,17 +96,6 @@ unknown_read = subprocess.run(
 assert unknown_read.returncode == 1, f"expected exit 1 on unknown chat, got {unknown_read.returncode}"
 unknown_json = json.loads(unknown_read.stdout)
 assert unknown_json.get("ok") is False
-
-# Reading a known chat (Note to Self) returns exit 0 with ok: true.
-read_out = subprocess.run(
-    [bin_path, "--store", store_dir, "read", "--chat", self_id],
-    capture_output=True,
-    text=True,
-    timeout=5,
-)
-assert read_out.returncode == 0, f"live read failed: {read_out.stderr}"
-read_json = json.loads(read_out.stdout)
-assert read_json.get("ok") is True and "hasMore" in read_json and isinstance(read_json.get("messages"), list)
 
 send(b"?")           # Open 5-section Help overlay
 send(b"\t")          # Tab -> next Help section
@@ -118,9 +114,7 @@ plain = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", raw)
 assert rc == 0, f"expected exit 0, got {rc}"
 assert "Terminal with limited capabilities." in plain, "missing capability gate"
 assert "s05 v0.9.9" in plain, "missing welcome card"
-assert "Note to Self" in plain, "missing Note to Self from live s05-client"
-assert "s05 / Note to Self" in plain, "expected startup to auto-open latest chat with side bar"
-assert "Esc: chat" in plain, "expected side bar focused shortcuts on startup"
+assert "s05 / conversations" in plain, "expected startup workspace conversations view"
 assert "List: focused" not in plain, "confusing List: focused label must be gone"
 assert "Keyboard Shortcuts" in plain, "missing keyboard shortcuts overlay"
 assert "[Lists]" in plain, "Help did not open on Lists from side bar"

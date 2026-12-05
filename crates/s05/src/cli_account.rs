@@ -7,8 +7,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use sc_cli::CliDecision;
-use sc_client::live::{LiveClient, LiveClientConfig};
-use sc_client::protocol::{HelperCommand, HelperEvent, PROTOCOL_VERSION};
+use sc_client::live::LiveClient;
+use sc_client::protocol::{HelperCommand, HelperEvent};
 use sc_store::custody::{
     create_store, inspect_custody, open_store, CustodyError, CustodyMode, OpenStore,
 };
@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::control::{try_send_control, ControlRequest};
-use crate::helper_bridge::resolve_helper_binary;
+use crate::helper_bootstrap::bootstrap_helper_account;
 
 const MAX_SECRET_STDIN_BYTES: u64 = 4096;
 
@@ -194,38 +194,6 @@ fn store_already_exists(store_dir: &Path) -> bool {
         || store_dir.join("client.sqlite").exists()
 }
 
-/// Best-effort initialize `client.sqlite` (and publish the display name locally)
-/// without waiting for network connectivity.
-async fn prime_client_db(
-    store_dir: &Path,
-    seed: &mut Zeroizing<[u8; 16]>,
-    display_name: &str,
-    rename: bool,
-) {
-    let Some(bin) = resolve_helper_binary() else {
-        return;
-    };
-    let cfg = LiveClientConfig {
-        bin,
-        db_path: store_dir.join("client.sqlite"),
-        cache_dir: Some(store_dir.join("client-net")),
-        display_name: (!display_name.is_empty()).then(|| display_name.to_string()),
-        rename,
-    };
-    let Ok((mut client, mut events)) = LiveClient::spawn(&cfg, seed) else {
-        return;
-    };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, events.recv()).await {
-        match ev {
-            HelperEvent::Ready { proto, .. } if proto == PROTOCOL_VERSION => break,
-            HelperEvent::Ready { .. } | HelperEvent::Closed { .. } => break,
-            _ => {}
-        }
-    }
-    let _ = client.shutdown().await;
-}
-
 /// `s05 --store /abs/path whoami [--password-stdin]`
 pub async fn run_whoami(decision: &CliDecision, store_dir: &Path) -> i32 {
     if let Err(err) = validate_store_dir(store_dir) {
@@ -345,37 +313,91 @@ async fn run_create_inner(
         (CustodyMode::Keyring, None)
     };
 
-    let mut id = generate_identity().map_err(|e| (1, e.to_string()))?;
-    let phrase = phrase_from_seed(&id.seed).map_err(|e| (1, e.to_string()))?;
-
-    persist_new_account(
+    let want_phrase =
+        !decision.phrase_file.is_empty() || decision.phrase_fd.is_some() || decision.show_phrase;
+    let keyring = SecretServiceKeyring;
+    let store = create_store(
         store_dir,
         custody_mode,
         pass.as_deref().map(String::as_str),
-        &mut id,
+        &keyring,
+        KdfParams::INTERACTIVE,
+    )
+    .map_err(|e| (1, e.to_string()))?;
+
+    let (session_id, phrase) = match bootstrap_helper_account(
+        store_dir,
+        &store.dek,
+        None,
         &display_name,
         true,
+        want_phrase,
     )
     .await
-    .map_err(|e| (1, e))?;
+    {
+        Ok(Some((sid, maybe_phrase))) => {
+            if let Err(err) = store.db.write_account_metadata(&sid, &display_name) {
+                let _ = store.lock();
+                return Err((1, err.to_string()));
+            }
+            (sid, maybe_phrase)
+        }
+        Ok(None) => {
+            let id = match generate_identity() {
+                Ok(id) => id,
+                Err(err) => {
+                    let _ = store.lock();
+                    return Err((1, err.to_string()));
+                }
+            };
+            let phrase = match phrase_from_seed(&id.seed) {
+                Ok(p) => p,
+                Err(err) => {
+                    let _ = store.lock();
+                    return Err((1, err.to_string()));
+                }
+            };
+            if let Err(err) = store
+                .db
+                .write_account(&id.seed, &id.session_id, &display_name)
+            {
+                let _ = store.lock();
+                return Err((1, err.to_string()));
+            }
+            (id.session_id, Some(phrase))
+        }
+        Err(err) => {
+            let _ = store.lock();
+            return Err((1, err));
+        }
+    };
+    let _ = store.lock();
 
     let mut payload = json!({
         "ok": true,
-        "sessionId": id.session_id,
+        "sessionId": session_id,
         "displayName": display_name,
         "mode": mode_name(custody_mode),
         "store": store_dir.to_string_lossy(),
     });
     if let Some(obj) = payload.as_object_mut() {
         if !decision.phrase_file.is_empty() {
-            write_phrase_file(Path::new(&decision.phrase_file), phrase.as_str())
-                .map_err(|e| (1, e))?;
+            let text = phrase
+                .as_deref()
+                .ok_or_else(|| (1, "Recovery phrase unavailable.".to_string()))?;
+            write_phrase_file(Path::new(&decision.phrase_file), text).map_err(|e| (1, e))?;
             obj.insert("recoveryPhraseFile".into(), json!(decision.phrase_file));
         } else if let Some(fd) = decision.phrase_fd {
-            write_phrase_fd(fd, phrase.as_str()).map_err(|e| (1, e))?;
+            let text = phrase
+                .as_deref()
+                .ok_or_else(|| (1, "Recovery phrase unavailable.".to_string()))?;
+            write_phrase_fd(fd, text).map_err(|e| (1, e))?;
             obj.insert("recoveryPhraseFd".into(), json!(fd));
         } else if decision.show_phrase {
-            obj.insert("recoveryPhrase".into(), json!(phrase.as_str()));
+            let text = phrase
+                .as_deref()
+                .ok_or_else(|| (1, "Recovery phrase unavailable.".to_string()))?;
+            obj.insert("recoveryPhrase".into(), json!(text));
         } else {
             obj.insert("recoveryPhraseHidden".into(), json!(true));
         }
@@ -457,14 +479,36 @@ async fn persist_new_account(
         KdfParams::INTERACTIVE,
     )
     .map_err(|e| e.to_string())?;
-    if let Err(err) = store
-        .db
-        .write_account(&id.seed, &id.session_id, display_name)
+    match bootstrap_helper_account(
+        store_dir,
+        &store.dek,
+        Some(&mut id.seed),
+        display_name,
+        rename,
+        false,
+    )
+    .await
     {
-        let _ = store.lock();
-        return Err(err.to_string());
+        Ok(Some((sid, _))) => {
+            if let Err(err) = store.db.write_account_metadata(&sid, display_name) {
+                let _ = store.lock();
+                return Err(err.to_string());
+            }
+        }
+        Ok(None) => {
+            if let Err(err) = store
+                .db
+                .write_account(&id.seed, &id.session_id, display_name)
+            {
+                let _ = store.lock();
+                return Err(err.to_string());
+            }
+        }
+        Err(err) => {
+            let _ = store.lock();
+            return Err(err);
+        }
     }
-    prime_client_db(store_dir, &mut id.seed, display_name, rename).await;
     let _ = store.lock();
     Ok(())
 }

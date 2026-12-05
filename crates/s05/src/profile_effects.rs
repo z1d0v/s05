@@ -50,6 +50,16 @@ pub async fn execute_profile_effect(
             None
         }
         Effect::RevealRecoveryPhrase => {
+            if runner.has_live_client() {
+                let id = runner.next_cmd_id("mnemonic");
+                if let Err(err) = runner
+                    .send_helper(&HelperCommand::RevealMnemonic { id })
+                    .await
+                {
+                    state.notice = Some(err);
+                }
+                return None;
+            }
             if let Some(store) = runner.open_store() {
                 match store.db.read_seed() {
                     Ok(Some(seed)) => match encode_seed(&seed) {
@@ -338,6 +348,21 @@ pub fn apply_presence_and_profile_event(state: &mut AppState, event: HelperEvent
             } else if let Some(err) = error {
                 state.notice = Some(err);
             }
+        }
+        HelperEvent::Mnemonic {
+            ok, words, error, ..
+        } => {
+            if ok {
+                if let Some(phrase) = words {
+                    if let Some(Modal::Profile(prof)) = &mut state.modal {
+                        prof.phrase_revealed = true;
+                        prof.shown_phrase = Some(Zeroizing::new(phrase));
+                    }
+                    return;
+                }
+            }
+            state.notice =
+                Some(error.unwrap_or_else(|| "Recovery phrase is unavailable".to_string()));
         }
         HelperEvent::Typing { from, typing, .. } => {
             if let Some(ws) = state.workspace_mut() {

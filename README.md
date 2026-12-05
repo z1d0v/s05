@@ -7,13 +7,15 @@ An **unofficial** terminal client for [Session](https://getsession.org), with a
 full-screen TUI and a scriptable JSON CLI. Private messaging without leaving
 your terminal.
 
-> **Unofficial & Auditable:** `s05` is a community project, not
-> affiliated with or endorsed by the Session Technology Foundation. All network
-> traffic uses official [`libsession`](https://github.com/session-foundation/libsession)
-> pinned to an exact commit with small, readable patches in
-> [`native/patches/`](native/patches/), and release binaries are built in GitHub
-> Actions with build provenance attestations. While at `v0.9.x`, consider trying
-> a fresh or secondary account first.
+> **Experimental / Unofficial (Test Accounts Only):** `s05` is an unofficial
+> community project, not affiliated with or endorsed by the Session Technology
+> Foundation. It builds on the **unstable `dev` branch** of
+> [`libsession`](https://github.com/session-foundation/libsession) (via the
+> [`z1d0v/libsession`](https://github.com/z1d0v/libsession) fork), which
+> upstream does not yet consider ready for release. Schemas and behavior can
+> break without warning — **use a fresh or throwaway test account only, and do
+> not link your primary Session Desktop/mobile account yet.** Release binaries
+> are built in GitHub Actions with build provenance attestations.
 
 ![s05 terminal interface](assets/screenshot.png)
 
@@ -136,35 +138,37 @@ See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
 - [Store Format](docs/STORE-FORMAT.md) — encrypted custody layout and XDG paths
 - [Security](SECURITY.md) — threat model, security internals, and vulnerability reporting
 - [Testing](docs/TESTING.md) — unit, PTY, native C++, and release verification suites
-- [Upstreaming `libsession` Patches](docs/UPSTREAMING.md) — pinned commit and PR groups
+- [Upstreaming `libsession` Fixes](docs/UPSTREAMING.md) — fork branch, pinned commit, and upstream PRs
 - [Arch / Omarchy Packaging](packaging/aur/README.md) — local `PKGBUILD` build instructions
 
 ## Status & Roadmap
 
-`s05` is at **v0.9** and supports **Linux only**. It builds on Session
-Protocol v2 (via pinned `libsession`), which is not yet fully implemented
-upstream (for example, groups are not available yet), while remaining
-compatible with existing v1 Session clients.
+`s05` is **experimental (`v0.9.x`)** and supports **Linux only**. It builds on
+the unstable `dev` branch of `libsession` (Session Protocol v2 in progress),
+which is evolving rapidly upstream and may break existing databases or accounts
+before `libsession` reaches a stable release.
 
-**Works today**
+**Works today (test accounts only)**
 - 1-to-1 chats, Note to Self, quoted replies, attachments (up to 10 MB), voice
   notes, and inline image viewing
-- Message requests, pins, archives, timed/permanent mutes, 15-day block
+- Message requests, pins, archives, timed/permanent mutes, local 15-day block
   windows, disappearing messages, delete for me / for everyone, and global
   message search
-- Multi-device sync with Session Desktop and mobile clients
 - Full scriptable JSON CLI + real-time `listen`
 
 **Not yet**
+- Production use alongside Session Desktop or mobile (wait for a stable `libsession` release)
 - Group chats and Communities (waiting on Session Protocol v2 completion)
 - Voice/video calls
 - macOS and Windows support
 
 ## FAQ, Privacy & Troubleshooting
 
-**Does it work alongside Session Desktop or mobile?**
-Yes. Link your existing 13-word recovery phrase and your contacts, profile name,
-and messages stay in sync across devices.
+**Should I link my existing Session Desktop or mobile account?**
+**No — not today.** `s05` builds on `libsession`'s unstable `dev` branch, which
+upstream has not released yet and warns could break or become incompatible with
+current Session clients. Create a fresh test account with `c` (or link a
+throwaway test account) until `libsession` cuts a stable release.
 
 **What leaves my machine?**
 Only encrypted Session onion requests through `libsession`. There is no
@@ -192,8 +196,8 @@ telemetry, no update checker, no link preview fetching, and no GIF search.
 
 Contributions, bug reports, and packaging fixes are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and
-[docs/UPSTREAMING.md](docs/UPSTREAMING.md) for how the `libsession` patches are
-organized for upstream PRs.
+[docs/UPSTREAMING.md](docs/UPSTREAMING.md) for how the `z1d0v/libsession` fork
+tracks upstream `dev`.
 
 ## License
 

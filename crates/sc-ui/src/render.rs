@@ -378,6 +378,10 @@ fn render_onboarding(
             };
             let lines = vec![
                 Line::from("Enter your 13-word recovery phrase"),
+                Line::from(Span::styled(
+                    "Experimental (libsession dev): use a test account, not your primary Session account.",
+                    warn_style(p),
+                )),
                 Line::from(""),
                 prompt_line(shown, p),
             ];

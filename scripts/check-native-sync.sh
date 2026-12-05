@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Verify native/LIBSESSION_COMMIT and native/patches/SHA256SUMS integrity.
+# Verify native/LIBSESSION_COMMIT pin integrity (built directly from the z1d0v/libsession fork).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-EXPECTED_PIN="82766279a7599ee7f818ff268a14edc451a17009"
+EXPECTED_PIN="d8cdbc3c50cbedbce50cb9394593934a545582ee"
 
 actual_pin="$(tr -d '[:space:]' < "$ROOT/native/LIBSESSION_COMMIT")"
 if [[ "$actual_pin" != "$EXPECTED_PIN" ]]; then
@@ -11,16 +11,9 @@ if [[ "$actual_pin" != "$EXPECTED_PIN" ]]; then
   exit 1
 fi
 
-(
-  cd "$ROOT/native/patches"
-  sha256sum -c SHA256SUMS >/dev/null
-)
-
-patch_count="$(find "$ROOT/native/patches" -maxdepth 1 -name '*.patch' | wc -l)"
-sum_count="$(wc -l < "$ROOT/native/patches/SHA256SUMS")"
-if [[ "$patch_count" -ne "$sum_count" ]]; then
-  echo "check-native-sync: patch count ($patch_count) != SHA256SUMS lines ($sum_count)" >&2
+if [[ -d "$ROOT/native/patches" ]]; then
+  echo "check-native-sync: native/patches/ should not exist (changes live on z1d0v/libsession)" >&2
   exit 1
 fi
 
-echo "check-native-sync: ok (pin ${actual_pin:0:8}, $patch_count patches verified)"
+echo "check-native-sync: ok (fork pin ${actual_pin:0:8})"

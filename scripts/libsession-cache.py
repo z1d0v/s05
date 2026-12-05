@@ -104,7 +104,6 @@ def pack(root, build, final, fingerprint, inputs_path, cmake_hash):
         ("s05-client", "CXX_COMPILER__s05-client_", "CXX_EXECUTABLE_LINKER__s05-client_", True),
         ("envelope-check", "CXX_COMPILER__envelope-check_", "CXX_EXECUTABLE_LINKER__envelope-check_", False),
         ("send-state-test", "CXX_COMPILER__send-state-test_", "CXX_EXECUTABLE_LINKER__send-state-test_", False),
-        ("quic-pause-test", "CXX_COMPILER__quic-pause-test_", "CXX_EXECUTABLE_LINKER__quic-pause-test_", False),
     ]
     commands = {}
     tmp = final + ".tmp-" + str(os.getpid())

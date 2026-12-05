@@ -143,6 +143,9 @@ pub enum HelperCommand {
     DeleteAccountNetwork {
         id: String,
     },
+    RevealMnemonic {
+        id: String,
+    },
     Shutdown,
 }
 
@@ -340,6 +343,7 @@ impl HelperCommand {
             Self::DeleteAccountNetwork { id } => {
                 json!({ "c": "delete_account_network", "id": id })
             }
+            Self::RevealMnemonic { id } => json!({ "c": "reveal_mnemonic", "id": id }),
             Self::Shutdown => json!({ "c": "shutdown" }),
         }
     }

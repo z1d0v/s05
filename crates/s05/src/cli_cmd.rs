@@ -188,10 +188,7 @@ async fn execute_standalone(
         }
     };
 
-    let Ok(Some(mut seed)) = store.db.read_seed() else {
-        let _ = store.lock();
-        return err_response("Account seed missing.");
-    };
+    let mut legacy_seed = store.db.read_seed().ok().flatten();
 
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
@@ -206,13 +203,18 @@ async fn execute_standalone(
         rename: false,
     };
 
-    let (mut client, mut events) = match LiveClient::spawn(&cfg, &mut seed) {
-        Ok(pair) => pair,
-        Err(err) => {
-            let _ = store.lock();
-            return err_response(err.to_string());
-        }
-    };
+    let had_legacy_seed = legacy_seed.is_some();
+    let (mut client, mut events) =
+        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let _ = store.lock();
+                return err_response(err.to_string());
+            }
+        };
+    if had_legacy_seed {
+        let _ = store.db.clear_seed();
+    }
 
     let ready_deadline = Instant::now() + Duration::from_secs(15);
     loop {

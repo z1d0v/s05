@@ -25,8 +25,9 @@ and temporary `HOME` values are used for every store and helper test.
 
 When `native/.local/bin/s05-client` is built (or `S05_CLIENT_BIN` points
 to it), `cargo test -p sc-client --test helper_roundtrip` spawns `s05-client`
-with a disposable store, passes a synthetic 16-byte seed strictly over fd 3,
-and verifies `ready`, `list_conversations`, `get_messages`, `lookup`, `search`,
+with a disposable store, passes an independent 32-byte DB key on fd 3 (and a
+one-time 16-byte restore seed on fd 4), and verifies `ready`, `list_conversations`,
+`get_messages`, `lookup`, `search`, reopening without a seed, `reveal_mnemonic`,
 and `shutdown` -> `bye`.
 
 ## Online Tests (Opt-In)
@@ -48,9 +49,9 @@ and writes `verify-out/verify-report.md`:
   + `--version` / `--help` verification
 - **e. upgrade and rollback**: fresh-install failure rollback, distinct
   sentinel-v0 upgrade rollback (hash verified), and real upgrade verification
-- **f. helper round-trip**: `sc-client --test helper_roundtrip` (fd 3 seed + frames)
+- **f. helper round-trip**: `sc-client --test helper_roundtrip` (fd 3 DB key + frames)
 - **g. pin and version**: `scripts/check-native-sync.sh` + `scripts/preflight.sh`
-- **h. native C++ tests**: `send-state-test`, `quic-pause-test`, `envelope-check`
+- **h. native C++ tests**: `send-state-test`, `envelope-check`
 - **i. gardening and public scan**: `scripts/public-scan.sh` (zero warnings)
 - **j. PTY and `control.sock`**: `pty_smoke` + `e2e_pty`
 - **k. performance budget**: `sc-ui --test perf` (mean and p95 `<= 50 ms / key`

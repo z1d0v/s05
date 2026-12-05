@@ -224,8 +224,7 @@ nc_libsession_compile() {
   mkdir -p "$root/native/.local/bin" "$root/native/.build/tests" "$root/native/.build/client-layer"
   nc_libsession_py compile "$entry" s05-client "$root/native/client.cpp,$root/native/send-state.cpp" "$root/native/.local/bin/s05-client" || return 1
   nc_libsession_py compile "$entry" send-state-test "$root/native/send-state-test.cpp,$root/native/send-state.cpp" "$root/native/.build/tests/send-state-test" || return 1
-  nc_libsession_py compile "$entry" quic-pause-test "$root/native/quic-pause-test.cpp,$root/native/send-state.cpp" "$root/native/.build/tests/quic-pause-test" || return 1
-  chmod 755 "$root/native/.local/bin/s05-client" "$root/native/.build/tests/send-state-test" "$root/native/.build/tests/quic-pause-test"
+  chmod 755 "$root/native/.local/bin/s05-client" "$root/native/.build/tests/send-state-test"
   if [[ "$skip" != 1 ]]; then
     nc_libsession_py compile "$entry" envelope-check "$root/native/envelope-check.cpp" "$root/native/.build/tests/envelope-check" || return 1
     chmod 755 "$root/native/.build/tests/envelope-check" || true

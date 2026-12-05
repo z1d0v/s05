@@ -17,8 +17,10 @@ length-prefixed JSON object frames over stdin/stdout:
 `s05-client` is spawned with:
 - `S05_CLIENT_SERVE=1`
 - `S05_CLIENT_DB=<absolute path to client.sqlite>`
-- `S05_CLIENT_SEED_FD=3` (16-byte raw account seed written to fd 3 and closed;
-  caller buffer zeroized immediately)
+- `S05_CLIENT_KEY_FD=3` (32-byte independent database encryption key written to
+  fd 3 and closed; caller copy zeroized immediately)
+- Optional (one-time account restore only): `S05_CLIENT_RESTORE_SEED_FD=4`
+  (16-byte recovery seed written once on restore and immediately zeroized)
 - Optional: `S05_CLIENT_DISPLAY_NAME`, `S05_CLIENT_RENAME`, `S05_CLIENT_CACHE`
 - Never passes seeds, passphrases, or database keys in argv or environment variables.
 
@@ -26,13 +28,14 @@ length-prefixed JSON object frames over stdin/stdout:
 
 `ready` (`proto: 1`), `conversations`, `messages`, `search_results`, `profile`,
 `name`, `nickname`, `convo`, `request`, `blocked`, `read`, `file`, `devices`,
-`contact`, `photo`, `image`, `ons`, `deleted`, `removed`, `reactions`, `react`,
+`mnemonic`, `contact`, `photo`, `image`, `ons`, `deleted`, `removed`, `reactions`, `react`,
 `progress`, `swarm`, `debug`, `bye`, `fatal`, `incoming`, `send`.
 
 ### Command Frames (`s05` -> `s05-client`, key `c`)
 
 `list_conversations`, `get_messages`, `search`, `send`, `approve`, `block`,
 `forget`, `hide`, `convo`, `read`, `nickname`, `rename`, `reconcile`, `delete`,
+`reveal_mnemonic`,
 `react`, `devices`, `lookup`, `resolve_ons`, `image`, `photo`, `save`, `shutdown`.
 
 ### Live TUI Control Socket (`control.sock`)

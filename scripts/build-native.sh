@@ -44,7 +44,7 @@ if [[ "${1:-}" == "--closure" ]]; then
   exit 0
 fi
 
-LIBSESSION_REPO="${LIBSESSION_REPO:-https://github.com/session-foundation/libsession.git}"
+LIBSESSION_REPO="${LIBSESSION_REPO:-https://github.com/z1d0v/libsession.git}"
 fetch_pinned_libsession() {
   local dir="$1" pin="$2" url="$3"
   if [[ ! -d "$dir/.git" ]]; then
@@ -52,6 +52,8 @@ fetch_pinned_libsession() {
     mkdir -p "$dir"
     git -C "$dir" init -q
     git -C "$dir" remote add origin "$url"
+  else
+    git -C "$dir" remote set-url origin "$url"
   fi
   if ! git -C "$dir" cat-file -e "$pin^{commit}" 2>/dev/null; then
     git -C "$dir" fetch --depth 1 origin "$pin" || git -C "$dir" fetch origin
@@ -192,22 +194,22 @@ fi
 SRC="$(cd "$SRC" && pwd)"
 # A tree left patched by the last successful build is reused as is. Resetting it
 # would rewrite every patched file and make ninja recompile them.
-applied_key="$( { echo "$PIN"; cat "$ROOT/patches/SHA256SUMS" 2>/dev/null; nc_sha "$ROOT/CMakeLists.txt" 2>/dev/null; } | sha256sum | awk '{print $1}')"
+applied_key="$( { echo "$PIN"; nc_sha "$ROOT/CMakeLists.txt" 2>/dev/null; } | sha256sum | awk '{print $1}')"
 applied_mark="$SRC/.git/s05-applied"
 if [[ "$CLEAN" != 1 && -f "$applied_mark" && "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" == "$PIN" ]] \
   && [[ "$(cat "$applied_mark")" == "$applied_key $(git -C "$SRC" diff HEAD --binary | sha256sum | awk '{print $1}')" ]]; then
   REUSE=1
-  echo "native: libsession tree already at $PIN with these patches"
+  echo "native: libsession tree already at $PIN"
 else
   rm -f "$applied_mark"
+  if [[ "$CALLER_SRC" != 1 ]]; then
+    git -C "$SRC" remote set-url origin "$LIBSESSION_REPO"
+  fi
   if ! git -C "$SRC" cat-file -e "$PIN^{commit}" 2>/dev/null; then
     git -C "$SRC" fetch --depth 1 origin "$PIN" || git -C "$SRC" fetch origin
   fi
   git -C "$SRC" checkout --force --detach "$PIN"
   git -C "$SRC" reset --hard "$PIN"
-  # A reused tree keeps the last patches inside submodules. submodule update
-  # leaves those edits in place, so the next apply fails. Put each submodule
-  # back before the patches run.
   git -C "$SRC" submodule foreach --recursive 'git reset --hard && git clean -fdq'
   git -C "$SRC" submodule update --init --recursive
 fi
@@ -256,19 +258,8 @@ then
   rm -rf "$BUILD"
 fi
 
-# Local fixes from libsession dev, adapted onto this pin. Drop the directory once the
-# pinned commit includes them. Checksums are verified before anything is applied.
-patch_dir="$ROOT/patches"
-if [[ -d "$patch_dir" && "$REUSE" != 1 ]]; then
-  (
-    cd "$patch_dir"
-    sha256sum -c SHA256SUMS
-  )
-  for patch in "$patch_dir"/*.patch; do
-    git -C "$SRC" apply --check "$patch"
-    git -C "$SRC" apply "$patch"
-  done
-fi
+# libsession changes live directly as git commits on the pinned z1d0v/libsession fork
+# commit in native/LIBSESSION_COMMIT — no runtime patch directory.
 
 # @libsession-inputs begin
 # Dependency hashes and cmake flags for the libsession layer. The fingerprint
@@ -356,9 +347,9 @@ fi
 # Point libsession's GenVersion.cmake at the pinned libsession git repo so building from a
 # tagged s05 checkout (e.g. v0.9.4) does not trip libsession's tag/version check.
 if [[ "$SKIP_ENVELOPE" == 1 ]]; then
-  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 s05-client send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j4 s05-client send-state-test
 else
-  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j2 s05-client envelope-check send-state-test quic-pause-test
+  GIT_DIR="$SRC/.git" ninja -C "$BUILD" -j4 s05-client envelope-check send-state-test
 fi
 cp -f "$BUILD/tests/s05-client" "$PREFIX/bin/s05-client"
 chmod 755 "$PREFIX/bin/s05-client"

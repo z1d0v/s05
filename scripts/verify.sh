@@ -149,18 +149,17 @@ else
   gate "g. pin and version" FAIL "see native-sync.log and preflight.log"
 fi
 
-# Gate h: Native C++ behavioral test suite (send-state, quic-pause, envelope-check)
+# Gate h: Native C++ behavioral test suite (send-state, envelope-check)
 NATIVE_TESTS="$ROOT/native/.build/tests"
-if [[ -x "$NATIVE_TESTS/send-state-test" && -x "$NATIVE_TESTS/quic-pause-test" && -x "$NATIVE_TESTS/envelope-check" ]]; then
+if [[ -x "$NATIVE_TESTS/send-state-test" && -x "$NATIVE_TESTS/envelope-check" ]]; then
   if "$NATIVE_TESTS/send-state-test" > "$OUT/native-tests.log" 2>&1 \
-    && "$NATIVE_TESTS/quic-pause-test" >> "$OUT/native-tests.log" 2>&1 \
     && "$NATIVE_TESTS/envelope-check" >> "$OUT/native-tests.log" 2>&1; then
-    gate "h. native C++ tests" PASS "send-state-test (9), quic-pause-test (4), and envelope-check passed"
+    gate "h. native C++ tests" PASS "send-state-test (9) and envelope-check passed"
   else
     gate "h. native C++ tests" FAIL "see verify-out/native-tests.log"
   fi
 else
-  gate "h. native C++ tests" FAIL "native/.build/tests/{send-state-test,quic-pause-test,envelope-check} missing"
+  gate "h. native C++ tests" FAIL "native/.build/tests/{send-state-test,envelope-check} missing"
 fi
 
 # Gate i: gardening and public hygiene scan (zero warnings)

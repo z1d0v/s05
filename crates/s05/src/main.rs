@@ -12,6 +12,7 @@ mod contact_retry;
 mod control;
 mod control_dispatch;
 mod effects;
+mod helper_bootstrap;
 mod helper_bridge;
 mod keymap;
 mod media_effects;

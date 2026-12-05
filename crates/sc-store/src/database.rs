@@ -96,7 +96,7 @@ impl EncryptedDb {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS identity (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
-                seed BLOB NOT NULL CHECK (length(seed) = 16),
+                seed BLOB CHECK (seed IS NULL OR length(seed) = 16),
                 session_id TEXT,
                 display_name TEXT
             );
@@ -185,6 +185,56 @@ impl EncryptedDb {
         Ok(())
     }
 
+    /// Persist only non-secret account metadata (`session_id`, `display_name`) while
+    /// keeping the raw account seed exclusively inside `libsession`'s encrypted DB.
+    pub fn write_account_metadata(
+        &self,
+        session_id: &str,
+        display_name: &str,
+    ) -> Result<(), DbError> {
+        let existing = self.read_account()?;
+        if existing.linked && existing.session_id.as_deref() != Some(session_id) {
+            return Err(DbError::AccountExists);
+        }
+        self.conn.execute(
+            "INSERT INTO identity (id, seed, session_id, display_name)
+             VALUES (1, NULL, ?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET
+               seed = NULL,
+               session_id = excluded.session_id,
+               display_name = excluded.display_name",
+            params![session_id, display_name],
+        )?;
+        Ok(())
+    }
+
+    /// Erase any legacy `seed` column once the account is owned by `libsession`'s
+    /// encrypted database, migrating older `NOT NULL` schemas in-place if needed.
+    pub fn clear_seed(&self) -> Result<(), DbError> {
+        if self
+            .conn
+            .execute("UPDATE identity SET seed = NULL WHERE id = 1", [])
+            .is_ok()
+        {
+            return Ok(());
+        }
+        self.conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE identity_new (
+                 id INTEGER PRIMARY KEY CHECK (id = 1),
+                 seed BLOB CHECK (seed IS NULL OR length(seed) = 16),
+                 session_id TEXT,
+                 display_name TEXT
+             );
+             INSERT INTO identity_new (id, seed, session_id, display_name)
+             SELECT id, NULL, session_id, display_name FROM identity;
+             DROP TABLE identity;
+             ALTER TABLE identity_new RENAME TO identity;
+             COMMIT;",
+        )?;
+        Ok(())
+    }
+
     pub fn update_display_name(&self, display_name: &str) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE identity SET display_name = ?1 WHERE id = 1",
@@ -194,11 +244,11 @@ impl EncryptedDb {
     }
 
     pub fn read_seed(&self) -> Result<Option<Zeroizing<[u8; 16]>>, DbError> {
-        let raw: Option<Vec<u8>> = self
+        let raw: Option<Option<Vec<u8>>> = self
             .conn
             .query_row("SELECT seed FROM identity WHERE id = 1", [], |r| r.get(0))
             .optional()?;
-        let Some(bytes) = raw else {
+        let Some(Some(bytes)) = raw else {
             return Ok(None);
         };
         let bytes = Zeroizing::new(bytes);

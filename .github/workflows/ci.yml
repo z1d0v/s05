@@ -36,7 +36,7 @@ jobs:
           for toml in crates/*/Cargo.toml; do
             awk '/^\[lints\]/{found=1} found && /workspace *= *true/{ok=1; exit} END{exit !ok}' "$toml"
           done
-      - name: Patch checksums and LIBSESSION_COMMIT check
+      - name: LIBSESSION_COMMIT fork pin check
         run: scripts/check-native-sync.sh
       - name: Public hygiene and forbidden pattern scan
         run: scripts/public-scan.sh

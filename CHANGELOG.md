@@ -10,6 +10,9 @@
 
 - **3-Hop Onion Zero (`3A`) brand icon:** updated `assets/s05-logo.svg`, `assets/s05-logo.png`, and the non-Kitty onboarding fallback to the square obsidian 3-hop concentric icon with a `#00F782` core.
 - **Two-column onboarding card:** placed the square `s05` emblem on the left side of the `Welcome` and `CustodySetup` cards with aligned text on the right (including concise `No password (desktop keyring)` copy) and a single-column fallback on narrow terminals.
+- **Experimental / test-accounts-only warning:** clearly documented in `README.md` and on the in-app recovery-phrase screen that `s05` tracks `libsession`'s unstable `dev` branch and should only be used with fresh/test accounts rather than primary Session Desktop/mobile accounts.
+- **`z1d0v/libsession` git fork (no `native/patches/`):** replaced the runtime patch directory with a pinned commit (`d8cdbc3c`) on `z1d0v/libsession` (`s05-dev`), removed the custom `w`/`h` synced `Contacts` config keys (moved block windows and hide cutoffs into `libsession`'s device-local encrypted `globals` KV store), and dropped the custom HTTP-in-`QuicTransport` fallback patch.
+- **Independent DB key & `libsession`-owned account seed:** `s05-client` now receives only the independent 32-byte database encryption key on fd 3 (`S05_CLIENT_KEY_FD=3`) on normal launches; `libsession` generates and owns the account seed inside ChaCha20-encrypted `client.sqlite` (an existing 16-byte recovery seed is passed strictly once on restore via fd 4 and never stored outside `libsession`, with on-demand `reveal_mnemonic` for Profile display).
 
 ### Fixed
 

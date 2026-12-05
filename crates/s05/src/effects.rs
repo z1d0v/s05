@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 
 use crate::clipboard::PhraseClipboardGuard;
 use crate::contact_retry::ContactRetrySupervisor;
+use crate::helper_bootstrap::bootstrap_helper_live;
 use crate::helper_bridge::resolve_helper_binary;
 use crate::media_effects::MediaRuntime;
 use crate::profile_effects::execute_profile_effect;
@@ -71,6 +72,7 @@ pub struct EffectRunner {
     keyring: SecretServiceKeyring,
     open_store: Option<OpenStore>,
     live_client: Option<LiveClient>,
+    pending_helper_rx: Option<mpsc::Receiver<HelperEvent>>,
     cli_theme_override: bool,
     theme_modified_in_session: bool,
     pending_rename: bool,
@@ -89,6 +91,7 @@ impl EffectRunner {
             keyring,
             open_store: None,
             live_client: None,
+            pending_helper_rx: None,
             cli_theme_override,
             theme_modified_in_session: false,
             pending_rename: false,
@@ -212,6 +215,15 @@ impl EffectRunner {
         id
     }
 
+    /// Hand over a live helper receiver bootstrapped during onboarding (already
+    /// `Ready`), or spawn `s05-client` if no helper is running yet.
+    pub fn take_or_spawn_live_client(&mut self) -> Option<(mpsc::Receiver<HelperEvent>, bool)> {
+        if let Some(rx) = self.pending_helper_rx.take() {
+            return Some((rx, true));
+        }
+        self.ensure_live_client().map(|rx| (rx, false))
+    }
+
     /// Spawn `s05-client` if the store is unlocked with a linked account and
     /// no helper is currently running.
     pub fn ensure_live_client(&mut self) -> Option<mpsc::Receiver<HelperEvent>> {
@@ -223,7 +235,7 @@ impl EffectRunner {
         if !acc.linked {
             return None;
         }
-        let mut seed = store.db.read_seed().ok().flatten()?;
+        let mut legacy_seed = store.db.read_seed().ok().flatten();
         let bin = resolve_helper_binary()?;
         let cfg = LiveClientConfig {
             bin,
@@ -232,8 +244,12 @@ impl EffectRunner {
             display_name: (!acc.display_name.is_empty()).then_some(acc.display_name),
             rename: self.pending_rename,
         };
-        match LiveClient::spawn(&cfg, &mut seed) {
+        let had_legacy_seed = legacy_seed.is_some();
+        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
             Ok((client, rx)) => {
+                if had_legacy_seed {
+                    let _ = store.db.clear_seed();
+                }
                 self.pending_rename = false;
                 self.live_client = Some(client);
                 Some(rx)
@@ -245,6 +261,7 @@ impl EffectRunner {
     /// Drop a disconnected helper handle so the supervisor can restart it.
     pub fn drop_live_client(&mut self) {
         self.live_client = None;
+        self.pending_helper_rx = None;
     }
 
     /// Send a typed command to the active `s05-client` helper if running.
@@ -370,22 +387,60 @@ impl EffectRunner {
                     }
                 }
                 Effect::CreateAccount { display_name } => {
-                    if let Some(store) = &self.open_store {
-                        match clean_display_name(&display_name, false).and_then(|name| {
-                            let id = generate_identity()?;
-                            Ok((name, id))
-                        }) {
-                            Ok((name, id)) => {
-                                if let Err(err) =
-                                    store.db.write_account(&id.seed, &id.session_id, &name)
+                    if let Some(dek) = self.open_store.as_ref().map(|s| *s.dek) {
+                        match clean_display_name(&display_name, false) {
+                            Ok(name) => {
+                                match bootstrap_helper_live(
+                                    &self.store_dir,
+                                    &dek,
+                                    None,
+                                    &name,
+                                    true,
+                                )
+                                .await
                                 {
-                                    state.notice = Some(err.to_string());
-                                } else {
-                                    // Publish the newly chosen display name to libsession's
-                                    // UserProfile so outgoing messages carry the profile name.
-                                    self.pending_rename = true;
-                                    state.notice = None;
-                                    state.mode = post_unlock_mode(store);
+                                    Ok(Some((sid, client, rx))) => {
+                                        let write_res = self
+                                            .open_store
+                                            .as_ref()
+                                            .map(|s| s.db.write_account_metadata(&sid, &name));
+                                        match write_res {
+                                            Some(Ok(())) => {
+                                                self.live_client = Some(client);
+                                                self.pending_helper_rx = Some(rx);
+                                                self.pending_rename = false;
+                                                state.notice = None;
+                                                if let Some(store) = &self.open_store {
+                                                    state.mode = post_unlock_mode(store);
+                                                }
+                                            }
+                                            Some(Err(err)) => {
+                                                let mut client = client;
+                                                let _ = client.shutdown().await;
+                                                state.notice = Some(err.to_string());
+                                            }
+                                            None => {}
+                                        }
+                                    }
+                                    Ok(None) => match generate_identity() {
+                                        Ok(id) => {
+                                            if let Some(store) = &self.open_store {
+                                                if let Err(err) = store.db.write_account(
+                                                    &id.seed,
+                                                    &id.session_id,
+                                                    &name,
+                                                ) {
+                                                    state.notice = Some(err.to_string());
+                                                } else {
+                                                    self.pending_rename = true;
+                                                    state.notice = None;
+                                                    state.mode = post_unlock_mode(store);
+                                                }
+                                            }
+                                        }
+                                        Err(err) => state.notice = Some(err.to_string()),
+                                    },
+                                    Err(err) => state.notice = Some(err),
                                 }
                             }
                             Err(err) => state.notice = Some(err.to_string()),
@@ -393,16 +448,53 @@ impl EffectRunner {
                     }
                 }
                 Effect::LinkAccount { phrase } => {
-                    if let Some(store) = &self.open_store {
+                    if let Some(dek) = self.open_store.as_ref().map(|s| *s.dek) {
                         match identity_from_phrase(&phrase) {
-                            Ok(id) => {
-                                if let Err(err) =
-                                    store.db.write_account(&id.seed, &id.session_id, "")
+                            Ok(mut id) => {
+                                match bootstrap_helper_live(
+                                    &self.store_dir,
+                                    &dek,
+                                    Some(&mut id.seed),
+                                    "",
+                                    false,
+                                )
+                                .await
                                 {
-                                    state.notice = Some(err.to_string());
-                                } else {
-                                    state.notice = None;
-                                    state.mode = post_unlock_mode(store);
+                                    Ok(Some((sid, client, rx))) => {
+                                        let write_res = self
+                                            .open_store
+                                            .as_ref()
+                                            .map(|s| s.db.write_account_metadata(&sid, ""));
+                                        match write_res {
+                                            Some(Ok(())) => {
+                                                self.live_client = Some(client);
+                                                self.pending_helper_rx = Some(rx);
+                                                state.notice = None;
+                                                if let Some(store) = &self.open_store {
+                                                    state.mode = post_unlock_mode(store);
+                                                }
+                                            }
+                                            Some(Err(err)) => {
+                                                let mut client = client;
+                                                let _ = client.shutdown().await;
+                                                state.notice = Some(err.to_string());
+                                            }
+                                            None => {}
+                                        }
+                                    }
+                                    Ok(None) => {
+                                        if let Some(store) = &self.open_store {
+                                            if let Err(err) =
+                                                store.db.write_account(&id.seed, &id.session_id, "")
+                                            {
+                                                state.notice = Some(err.to_string());
+                                            } else {
+                                                state.notice = None;
+                                                state.mode = post_unlock_mode(store);
+                                            }
+                                        }
+                                    }
+                                    Err(err) => state.notice = Some(err),
                                 }
                             }
                             Err(err) => state.notice = Some(err.to_string()),

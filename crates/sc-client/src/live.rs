@@ -61,17 +61,17 @@ pub enum LiveError {
     Timeout,
 }
 
-fn create_seed_pipe(seed: &mut [u8; 16]) -> io::Result<OwnedFd> {
+fn create_secret_pipe(secret: &mut [u8]) -> io::Result<OwnedFd> {
     let pipe_res = io::pipe();
     let (read_end, mut write_end) = match pipe_res {
         Ok(pair) => pair,
         Err(err) => {
-            seed.zeroize();
+            secret.zeroize();
             return Err(err);
         }
     };
-    let write_res = write_end.write_all(seed);
-    seed.zeroize();
+    let write_res = write_end.write_all(secret);
+    secret.zeroize();
     drop(write_end);
     write_res?;
     Ok(OwnedFd::from(read_end))
@@ -86,22 +86,46 @@ pub struct LiveClient {
 }
 
 impl LiveClient {
-    /// Spawn `s05-client` with the 16-byte raw seed passed strictly on fd 3.
-    /// The caller's `seed` slice is immediately zeroized after writing.
+    /// Spawn `s05-client` with the independent 32-byte database encryption key
+    /// passed strictly on fd 3 (`S05_CLIENT_KEY_FD`).
+    ///
+    /// `restore_seed` is ONLY passed once when restoring an existing 13-word
+    /// recovery phrase (or migrating a legacy store), on fd 4
+    /// (`S05_CLIENT_RESTORE_SEED_FD`), and is immediately zeroized. On account
+    /// creation and all normal startups `restore_seed` is `None`.
     pub fn spawn(
         config: &LiveClientConfig,
-        seed: &mut [u8; 16],
+        db_key: &[u8; 32],
+        mut restore_seed: Option<&mut [u8; 16]>,
     ) -> Result<(Self, mpsc::Receiver<HelperEvent>), LiveError> {
         if !config.db_path.is_absolute() {
-            seed.zeroize();
+            if let Some(seed) = restore_seed.as_deref_mut() {
+                seed.zeroize();
+            }
             return Err(LiveError::RelativeDbPath);
         }
         if !config.bin.is_file() {
-            seed.zeroize();
+            if let Some(seed) = restore_seed.as_deref_mut() {
+                seed.zeroize();
+            }
             return Err(LiveError::MissingBinary(config.bin.clone()));
         }
 
-        let seed_read_fd = create_seed_pipe(seed).map_err(LiveError::Spawn)?;
+        let mut key_copy = *db_key;
+        let key_read_fd = match create_secret_pipe(&mut key_copy) {
+            Ok(fd) => fd,
+            Err(err) => {
+                if let Some(seed) = restore_seed.as_deref_mut() {
+                    seed.zeroize();
+                }
+                return Err(LiveError::Spawn(err));
+            }
+        };
+
+        let mut mappings = vec![FdMapping {
+            parent_fd: key_read_fd,
+            child_fd: 3,
+        }];
 
         let mut std_cmd = std::process::Command::new(&config.bin);
         std_cmd
@@ -110,7 +134,16 @@ impl LiveClient {
             .stderr(Stdio::null())
             .env("S05_CLIENT_SERVE", "1")
             .env("S05_CLIENT_DB", &config.db_path)
-            .env("S05_CLIENT_SEED_FD", "3");
+            .env("S05_CLIENT_KEY_FD", "3");
+
+        if let Some(seed) = restore_seed {
+            let seed_read_fd = create_secret_pipe(seed).map_err(LiveError::Spawn)?;
+            std_cmd.env("S05_CLIENT_RESTORE_SEED_FD", "4");
+            mappings.push(FdMapping {
+                parent_fd: seed_read_fd,
+                child_fd: 4,
+            });
+        }
 
         if let Some(cache) = &config.cache_dir {
             std_cmd.env("S05_CLIENT_CACHE", cache);
@@ -123,10 +156,7 @@ impl LiveClient {
         }
 
         std_cmd
-            .fd_mappings(vec![FdMapping {
-                parent_fd: seed_read_fd,
-                child_fd: 3,
-            }])
+            .fd_mappings(mappings)
             .map_err(|e| LiveError::Spawn(io::Error::other(e.to_string())))?;
 
         let mut cmd = Command::from(std_cmd);

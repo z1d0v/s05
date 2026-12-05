@@ -8,20 +8,23 @@ boundaries and `#![forbid(unsafe_code)]` across the Rust workspace.
 ```text
 TTY / CLI <--> [ s05 (Rust) ] --stdio pipes + fd 3--> [ s05-client (C++) ]
                sc-core, sc-ui, sc-cli                          native/client.cpp
-               sc-store, sc-client                             patched libsession
+               sc-store, sc-client                             z1d0v/libsession fork
                encrypted custody + flock                       onion network + client.sqlite
 ```
 
 1. **`s05` (Rust):** Owns the TUI (`ratatui` + `crossterm`), scriptable
    JSON CLI (`list`, `read`, `send`, `listen`, `whoami`, `create`, `link`),
-   encrypted key custody (`db.sqlite`,
-   `custody.json`, `wrap.bin`, Secret Service keyring), single-writer `flock`
+   encrypted key custody (`custody.json`, `wrap.bin`, Secret Service keyring,
+   non-secret UI/account metadata in `db.sqlite`), single-writer `flock`
    locking (`store.lock`, mode `0600`), and push-based helper supervision.
-2. **`s05-client` (C++ helper):** Links the pinned, patched `libsession`
+2. **`s05-client` (C++ helper):** Links the pinned `z1d0v/libsession` fork
    client layer and owns `client.sqlite` as the single source of truth for
-   conversations, messages, send states, contacts, blocks, and cutoffs. Receives
-   the 16-byte raw seed strictly over file descriptor 3 (`S05_CLIENT_SEED_FD=3`),
-   never via argv or environment variables, and pushes/receives length-prefixed
+   the account seed, conversations, messages, send states, contacts, and
+   device-local state (block windows, hide cutoffs via `globals` KV). Receives
+   only the independent 32-byte database encryption key over file descriptor 3
+   (`S05_CLIENT_KEY_FD=3`) on normal launches — and a 16-byte seed strictly once
+   over fd 4 (`S05_CLIENT_RESTORE_SEED_FD=4`) when restoring a recovery phrase —
+   never via argv or environment variables, and communicates via length-prefixed
    JSON object frames on stdin/stdout.
 
 ## Workspace Crates

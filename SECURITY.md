@@ -23,7 +23,7 @@ Include:
 - Terminal escape-sequence injection via untrusted messages, names, or file names
 - Protocol safety invariants: onion-only routing, no unintended swarm deletion,
   no automatic resend of unknown sends, and recipient-swarm delivery truth
-- Native helper (`s05-client`) framing, fd 3 seed passing, and patch integrity
+- Native helper (`s05-client`) framing, fd 3 database-key passing, and fork pin integrity
 
 ## Security Architecture
 
@@ -33,16 +33,20 @@ Include:
 - **Memory & Rust safety:** `#![forbid(unsafe_code)]`, `unwrap_used = "deny"`,
   and `expect_used = "deny"` across all workspace crates; secret buffers are
   wrapped in `zeroize::Zeroizing`.
-- **Encrypted local custody:** Account identity and settings live in a
-  SQLCipher 4 database (`db.sqlite`), and Session state lives in `libsession`'s
-  encrypted `client.sqlite` (`0600` files, `0700` store & cache directories).
-  Database keys are protected either by a user password (`wrap.bin` with
-  Argon2id13 + XChaCha20-Poly1305), Linux Secret Service (RFC 2409
+- **Encrypted local custody:** Session account seeds, keys, conversations,
+  messages, and device-local state live inside `libsession`'s ChaCha20-encrypted
+  `client.sqlite`, while `db.sqlite` stores only non-secret account/UI metadata
+  (`0600` files, `0700` store & cache directories). An independent random 32-byte
+  database encryption key is protected by either a user password (`wrap.bin`
+  with Argon2id13 + XChaCha20-Poly1305), Linux Secret Service (RFC 2409
   DH-encrypted session), or ephemeral `--mode memory`.
 - **Secret isolation:** Passwords, keys, and seeds are never accepted via argv
-  or environment variables. Password prompts never echo characters or `*`. The
-  16-byte account seed is handed to `s05-client` strictly over file
-  descriptor 3 (`S05_CLIENT_SEED_FD=3`).
+  or environment variables. Password prompts never echo characters or `*`. On
+  normal startup, `s05` hands only the independent 32-byte database encryption
+  key to `s05-client` over file descriptor 3 (`S05_CLIENT_KEY_FD=3`); an
+  existing recovery seed is passed strictly once on restore over file
+  descriptor 4 (`S05_CLIENT_RESTORE_SEED_FD=4`) and never stored outside
+  `libsession`.
 - **Control socket (`control.sock`):** Bound mode `0600` inside the owned
   `0700` store directory only while `store.lock` is held, rejecting symlinks
   and verifying peer effective UID via `SO_PEERCRED`.

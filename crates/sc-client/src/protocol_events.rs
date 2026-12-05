@@ -59,6 +59,12 @@ pub enum HelperEvent {
         devices: Vec<WireDevice>,
         error: Option<String>,
     },
+    Mnemonic {
+        id: String,
+        ok: bool,
+        words: Option<String>,
+        error: Option<String>,
+    },
     Typing {
         from: String,
         typing: bool,
@@ -259,6 +265,12 @@ impl HelperEvent {
                     error: opt_str_field(&map, "error"),
                 }
             }
+            "mnemonic" => Self::Mnemonic {
+                id: str_field(&map, "id"),
+                ok: bool_field(&map, "ok"),
+                words: opt_str_field(&map, "words"),
+                error: opt_str_field(&map, "error"),
+            },
             "typing" => Self::Typing {
                 from: str_field(&map, "from"),
                 typing: bool_field(&map, "typing"),

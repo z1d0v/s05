@@ -11,9 +11,9 @@
 
 ## Building the Native Helper (`s05-client`)
 
-The C++ helper lives in `native/` and links the pinned `libsession` commit in
-`native/LIBSESSION_COMMIT` (`82766279a7599ee7f818ff268a14edc451a17009`) with the 25
-checksummed patches in `native/patches/`.
+The C++ helper lives in `native/` and links the pinned `z1d0v/libsession` fork
+commit in `native/LIBSESSION_COMMIT` (`d8cdbc3c50cbedbce50cb9394593934a545582ee`,
+`s05-dev` branch).
 
 ```bash
 scripts/build-native.sh
