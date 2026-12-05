@@ -94,8 +94,8 @@ uninstall steps (or `sudo pacman -Rns s05` for AUR installs).
 1. Run `s05`.
 2. Choose how to protect your local store (Linux keyring or a `s05`
    password).
-3. Press `c` to create a new Session account, or `l` to link an existing one
-   with its 13-word recovery phrase.
+3. Press `c` to create a fresh test Session account, or `l` to link an existing
+   test account with its 13-word recovery phrase.
 4. Press `n` (or `+`) and enter a contact's `05...` Session Account ID or
    Session Username (ONS).
 5. Press `i`, type your message, and press `Enter` to send. Press `?` anytime

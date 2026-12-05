@@ -1219,16 +1219,181 @@ bool is_self_message(const session::client::Message& message) {
     return message.outgoing && message.conversation.to_string() == hex_bytes(message.sender);
 }
 
-nlohmann::json reactions_json(const session::client::Message& message) {
+struct LocalReactionRecord {
+    std::string target_author;
+    int64_t target_timestamp = 0;
+    std::optional<int64_t> target_msgid;
+    std::string reactor;
+    std::string emoji;
+    bool removed = false;
+    int64_t updated_at = 0;
+};
+
+std::mutex reactions_mu;
+std::unordered_map<std::string, std::vector<LocalReactionRecord>> reactions_cache;
+session::client::Client* g_reactions_client = nullptr;
+
+std::vector<LocalReactionRecord>& ensure_reactions_loaded_locked(const std::string& chat) {
+    auto it = reactions_cache.find(chat);
+    if (it != reactions_cache.end()) {
+        return it->second;
+    }
+    auto& rows = reactions_cache[chat];
+    if (g_reactions_client == nullptr) {
+        return rows;
+    }
+    try {
+        auto raw = g_reactions_client->core.globals.get_text("s05.reactions." + chat);
+        if (!raw || raw->empty()) {
+            return rows;
+        }
+        auto parsed = nlohmann::json::parse(*raw);
+        if (!parsed.is_array()) {
+            return rows;
+        }
+        for (const auto& item : parsed) {
+            if (!item.is_object()) {
+                continue;
+            }
+            LocalReactionRecord rec;
+            rec.target_author = item.value("a", "");
+            rec.target_timestamp = item.value("t", static_cast<int64_t>(0));
+            if (item.contains("m") && item["m"].is_number_integer()) {
+                rec.target_msgid = item["m"].get<int64_t>();
+            }
+            rec.reactor = item.value("r", "");
+            rec.emoji = item.value("e", "");
+            rec.removed = item.value("rm", false);
+            rec.updated_at = item.value("u", static_cast<int64_t>(0));
+            if (!rec.target_author.empty() && !rec.reactor.empty() && !rec.emoji.empty()) {
+                rows.push_back(std::move(rec));
+            }
+        }
+    } catch (...) {
+    }
+    return rows;
+}
+
+void save_reactions_locked(const std::string& chat, const std::vector<LocalReactionRecord>& rows) {
+    if (g_reactions_client == nullptr) {
+        return;
+    }
+    const std::string key = "s05.reactions." + chat;
+    try {
+        if (rows.empty()) {
+            g_reactions_client->core.globals.erase(key);
+            return;
+        }
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& r : rows) {
+            nlohmann::json obj = {
+                    {"a", r.target_author},
+                    {"t", r.target_timestamp},
+                    {"r", r.reactor},
+                    {"e", r.emoji},
+                    {"rm", r.removed},
+                    {"u", r.updated_at},
+            };
+            if (r.target_msgid) {
+                obj["m"] = *r.target_msgid;
+            }
+            arr.push_back(std::move(obj));
+        }
+        g_reactions_client->core.globals.set(key, arr.dump());
+    } catch (...) {
+    }
+}
+
+void clear_local_reactions(const std::string& chat) {
+    std::lock_guard<std::mutex> lock(reactions_mu);
+    reactions_cache.erase(chat);
+    if (g_reactions_client != nullptr) {
+        try {
+            g_reactions_client->core.globals.erase("s05.reactions." + chat);
+        } catch (...) {
+        }
+    }
+}
+
+bool apply_reaction_event(const session::client::ReactionEvent& ev, bool force_monotonic) {
+    const std::string chat = ev.conversation.to_string();
+    const std::string author = hex_bytes(ev.target_author);
+    const std::string reactor = hex_bytes(ev.reactor);
+    int64_t updated_at = session::epoch_ms(ev.timestamp);
+
+    std::lock_guard<std::mutex> lock(reactions_mu);
+    auto& rows = ensure_reactions_loaded_locked(chat);
+    for (auto& existing : rows) {
+        if (existing.target_author == author && existing.target_timestamp == ev.target_timestamp
+            && existing.reactor == reactor && existing.emoji == ev.emoji) {
+            if (force_monotonic && updated_at <= existing.updated_at) {
+                updated_at = existing.updated_at + 1;
+            }
+            if (!force_monotonic && updated_at < existing.updated_at) {
+                return false;
+            }
+            existing.removed = ev.removed;
+            existing.updated_at = updated_at;
+            if (ev.target_msgid) {
+                existing.target_msgid = ev.target_msgid;
+            }
+            save_reactions_locked(chat, rows);
+            return true;
+        }
+    }
+    rows.push_back(LocalReactionRecord{
+            .target_author = author,
+            .target_timestamp = ev.target_timestamp,
+            .target_msgid = ev.target_msgid,
+            .reactor = reactor,
+            .emoji = ev.emoji,
+            .removed = ev.removed,
+            .updated_at = updated_at,
+    });
+    save_reactions_locked(chat, rows);
+    return true;
+}
+
+nlohmann::json reactions_json_for_target(
+        const std::string& chat,
+        const std::string& author,
+        int64_t target_ts,
+        std::optional<int64_t> target_msgid) {
+    std::vector<const LocalReactionRecord*> active;
+    std::lock_guard<std::mutex> lock(reactions_mu);
+    const auto& rows = ensure_reactions_loaded_locked(chat);
+    for (const auto& r : rows) {
+        if (r.removed || r.target_author != author || r.target_timestamp != target_ts) {
+            continue;
+        }
+        if (r.target_msgid && target_msgid && *r.target_msgid != *target_msgid) {
+            continue;
+        }
+        active.push_back(&r);
+    }
+    std::sort(active.begin(), active.end(), [](const LocalReactionRecord* a, const LocalReactionRecord* b) {
+        if (a->updated_at != b->updated_at) {
+            return a->updated_at < b->updated_at;
+        }
+        return a->emoji < b->emoji;
+    });
     nlohmann::json out = nlohmann::json::array();
-    for (const auto& r : message.reactions) {
+    for (const auto* r : active) {
         out.push_back({
-                {"emoji", r.emoji},
-                {"from", hex_bytes(r.reactor)},
-                {"sentAt", session::epoch_ms(r.timestamp)},
+                {"emoji", r->emoji},
+                {"from", r->reactor},
+                {"sentAt", r->updated_at},
         });
     }
     return out;
+}
+
+nlohmann::json reactions_json(const session::client::Message& message) {
+    return reactions_json_for_target(
+            message.conversation.to_string(),
+            hex_bytes(message.sender),
+            session::epoch_ms(message.timestamp),
+            std::nullopt);
 }
 
 void print_incoming(
@@ -2764,6 +2929,7 @@ int serve_loop(session::client::Client& client, const fs::path& db_path) {
                         if (auto dm = client.dm(parsed, session::await)) {
                             dm->set_priority(-1, session::await);
                             write_forget_before(client, parsed.to_string(), command.value("at", static_cast<int64_t>(0)));
+                            clear_local_reactions(parsed.to_string());
                             result["ok"] = true;
                             result["hidden"] = true;
                         } else {
@@ -3190,7 +3356,23 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 try {
                     auto parsed = session::client::ConversationId::parse(who);
                     if (auto chat = client.conversation(parsed, session::await)) {
-                        result["ok"] = chat->react(library_id, emoji, remove, session::await);
+                        if (auto ev = chat->react(library_id, emoji, remove, session::await)) {
+                            apply_reaction_event(*ev, true);
+                            result["ok"] = true;
+                            if (serving && library_id > 0) {
+                                emit_frame({
+                                        {"e", "reactions"},
+                                        {"chat", ev->conversation.to_string()},
+                                        {"libraryId", library_id},
+                                        {"reactions",
+                                         reactions_json_for_target(
+                                                 ev->conversation.to_string(),
+                                                 hex_bytes(ev->target_author),
+                                                 ev->target_timestamp,
+                                                 ev->target_msgid)},
+                                });
+                            }
+                        }
                     } else {
                         result["error"] = "conversation not found";
                     }
@@ -3977,6 +4159,28 @@ int run() {
             } catch (...) {
             }
         };
+        callbacks.reaction_received = [](session::client::ReactionEvent&& ev) {
+            try {
+                if (!apply_reaction_event(ev, false)) {
+                    return;
+                }
+                if (serving && ev.target_message_id && *ev.target_message_id > 0) {
+                    const std::string chat = ev.conversation.to_string();
+                    emit_frame({
+                            {"e", "reactions"},
+                            {"chat", chat},
+                            {"libraryId", *ev.target_message_id},
+                            {"reactions",
+                             reactions_json_for_target(
+                                     chat,
+                                     hex_bytes(ev.target_author),
+                                     ev.target_timestamp,
+                                     ev.target_msgid)},
+                    });
+                }
+            } catch (...) {
+            }
+        };
         callbacks.messages_added = [&live_client](std::vector<session::client::Message>&& messages) {
             for (const auto& message : messages) {
                 const std::string sender = hex_bytes(message.sender);
@@ -4035,6 +4239,7 @@ int run() {
         opened = open_client();
     }
     live_client = opened.get();
+    g_reactions_client = opened.get();
     session::client::Client& client = *opened;
     sodium_memzero(key.data(), key.size());
     if (restore_seed) {

@@ -6,7 +6,9 @@ use ed25519_dalek::SigningKey;
 use thiserror::Error;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::mnemonic::{decode_phrase, encode_seed, MnemonicError};
+#[cfg(test)]
+use crate::mnemonic::encode_seed;
+use crate::mnemonic::{decode_phrase, MnemonicError};
 
 /// Maximum UTF-8 byte length for a profile display name (`libsession` limit).
 pub const PROFILE_NAME_MAX_BYTES: usize = 100;
@@ -18,6 +20,7 @@ pub enum IdentityError {
     SeedRefused,
     #[error("The display name was not accepted.")]
     InvalidDisplayName,
+    #[cfg(test)]
     #[error("The random number generator failed.")]
     RandomFailed,
     #[error(transparent)]
@@ -41,6 +44,8 @@ impl fmt::Debug for SessionIdentity {
 }
 
 /// Generate a fresh random non-zero 16-byte Session seed and derive its Account ID.
+/// Production account creation delegates seed generation directly to `libsession`.
+#[cfg(test)]
 pub fn generate_identity() -> Result<SessionIdentity, IdentityError> {
     let mut seed = Zeroizing::new([0u8; 16]);
     getrandom::fill(&mut *seed).map_err(|_| IdentityError::RandomFailed)?;
@@ -67,6 +72,8 @@ pub fn session_id_from_seed(seed: &[u8; 16]) -> Result<String, IdentityError> {
 }
 
 /// Format a 16-byte seed as a zeroizing 13-word recovery phrase.
+/// Production mnemonic export delegates to `libsession`'s `seed_mnemonic()`.
+#[cfg(test)]
 pub fn phrase_from_seed(seed: &[u8; 16]) -> Result<Zeroizing<String>, IdentityError> {
     if seed.iter().all(|&b| b == 0) {
         return Err(IdentityError::SeedRefused);

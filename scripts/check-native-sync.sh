@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-EXPECTED_PIN="d8cdbc3c50cbedbce50cb9394593934a545582ee"
+EXPECTED_PIN="5c3f852c52a86743edafe5d0da501a5a352448d3"
 
 actual_pin="$(tr -d '[:space:]' < "$ROOT/native/LIBSESSION_COMMIT")"
 if [[ "$actual_pin" != "$EXPECTED_PIN" ]]; then

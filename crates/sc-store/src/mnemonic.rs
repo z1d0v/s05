@@ -71,6 +71,7 @@ fn checksum_index(twelve: &[&str]) -> usize {
 }
 
 /// Encode a 16-byte raw Session seed into a zeroizing 13-word recovery phrase.
+#[cfg(test)]
 pub fn encode_seed(seed: &[u8; 16]) -> Result<Zeroizing<String>, MnemonicError> {
     let list = words();
     let count = list.len() as u64;

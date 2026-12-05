@@ -28,10 +28,10 @@ optdepends=(
   'wl-clipboard: Wayland clipboard integration'
   'xclip: X11 clipboard integration'
 )
-_libsession_commit='82766279a7599ee7f818ff268a14edc451a17009'
+_libsession_commit='5c3f852c52a86743edafe5d0da501a5a352448d3'
 source=(
   "${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
-  "libsession::git+https://github.com/session-foundation/libsession.git#commit=${_libsession_commit}"
+  "libsession::git+https://github.com/z1d0v/libsession.git#commit=${_libsession_commit}"
 )
 # Replace the first checksum with `updpkgsums` after tagging v0.9.9 on GitHub.
 # See packaging/aur/README.md for offline native dependency staging before AUR upload.

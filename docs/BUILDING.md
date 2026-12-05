@@ -12,7 +12,7 @@
 ## Building the Native Helper (`s05-client`)
 
 The C++ helper lives in `native/` and links the pinned `z1d0v/libsession` fork
-commit in `native/LIBSESSION_COMMIT` (`d8cdbc3c50cbedbce50cb9394593934a545582ee`,
+commit in `native/LIBSESSION_COMMIT` (`5c3f852c52a86743edafe5d0da501a5a352448d3`,
 `s05-dev` branch).
 
 ```bash
