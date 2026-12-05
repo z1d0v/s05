@@ -60,9 +60,9 @@ jobs:
             native-x86_64-ubuntu2404-
       - name: Build pinned s05-client and run native tests
         run: scripts/build-native.sh
-      - name: Build portable s05 binary (vendored OpenSSL)
+      - name: Build portable s05 binary
         run: |
-          cargo build --locked --release --bin s05 --features vendored-openssl
+          cargo build --locked --release --bin s05
           strip target/release/s05 native/.local/bin/s05-client
       - name: Verify preflight and package release tarball
         run: |

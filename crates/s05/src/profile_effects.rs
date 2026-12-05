@@ -9,7 +9,6 @@ use sc_core::send_state::{classify_send_outcome, SendProofInput};
 use sc_core::workspace::SendStatus;
 use sc_store::custody::CustodyError;
 use sc_store::identity::clean_display_name;
-use sc_store::mnemonic::encode_seed;
 use sc_store::wrap::KdfParams;
 use zeroize::Zeroizing;
 
@@ -26,12 +25,6 @@ pub async fn execute_profile_effect(
         Effect::UpdateProfileName { display_name } => {
             match clean_display_name(&display_name, false) {
                 Ok(clean) => {
-                    if let Some(store) = runner.open_store() {
-                        if let Err(err) = store.db.update_display_name(&clean) {
-                            state.notice = Some(err.to_string());
-                            return None;
-                        }
-                    }
                     if let Some(ws) = state.workspace_mut() {
                         ws.account.display_name = clean.clone();
                     }
@@ -58,23 +51,8 @@ pub async fn execute_profile_effect(
                 {
                     state.notice = Some(err);
                 }
-                return None;
-            }
-            if let Some(store) = runner.open_store() {
-                match store.db.read_seed() {
-                    Ok(Some(seed)) => match encode_seed(&seed) {
-                        Ok(phrase) => {
-                            if let Some(Modal::Profile(prof)) = &mut state.modal {
-                                prof.phrase_revealed = true;
-                                prof.shown_phrase = Some(phrase);
-                            }
-                        }
-                        Err(_) => {
-                            state.notice = Some("Recovery phrase is unavailable".to_string());
-                        }
-                    },
-                    _ => state.notice = Some("Recovery phrase is unavailable".to_string()),
-                }
+            } else {
+                state.notice = Some("Recovery phrase is unavailable".to_string());
             }
             None
         }
@@ -156,24 +134,18 @@ pub async fn execute_profile_effect(
             None
         }
         Effect::PersistNotifyPreview(enabled) => {
-            if let Some(store) = runner.open_store() {
-                let val = if enabled { "true" } else { "false" };
-                let _ = store.db.set_ui_state("notify_preview", val);
-            }
+            let val = if enabled { "true" } else { "false" };
+            runner.set_ui_kv("notify_preview", val).await;
             None
         }
         Effect::PersistTypingIndicators(enabled) => {
-            if let Some(store) = runner.open_store() {
-                let val = if enabled { "true" } else { "false" };
-                let _ = store.db.set_ui_state("typing_indicators", val);
-            }
+            let val = if enabled { "true" } else { "false" };
+            runner.set_ui_kv("typing_indicators", val).await;
             None
         }
         Effect::PersistReadReceipts(enabled) => {
-            if let Some(store) = runner.open_store() {
-                let val = if enabled { "true" } else { "false" };
-                let _ = store.db.set_ui_state("read_receipts", val);
-            }
+            let val = if enabled { "true" } else { "false" };
+            runner.set_ui_kv("read_receipts", val).await;
             None
         }
         Effect::SetProfilePhoto { path } => {
@@ -236,9 +208,7 @@ pub async fn execute_profile_effect(
         }
         Effect::PersistTheme(theme) => {
             runner.mark_theme_modified();
-            if let Some(store) = runner.open_store() {
-                let _ = store.db.set_ui_state("theme", theme.as_str());
-            }
+            runner.set_ui_kv("theme", theme.as_str()).await;
             None
         }
         Effect::DeleteAccountNetwork => {

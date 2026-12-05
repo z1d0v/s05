@@ -1,8 +1,8 @@
 //! Password rewrap operations (`set_password`, `change_password`, `remove_password`)
 //! on `OpenStore`.
 //!
-//! Rewraps the existing 32-byte SQLCipher DEK in `wrap.bin` (`SCK1`) and updates
-//! `custody.json` atomically WITHOUT re-encrypting `db.sqlite`.
+//! Rewraps the existing 32-byte database key in `wrap.bin` (`SCK1`) and updates
+//! `custody.json` atomically WITHOUT re-encrypting `client.sqlite`.
 
 use std::fs;
 
@@ -15,7 +15,7 @@ use crate::wrap::{unwrap_database_key, wrap_database_key, KdfParams};
 impl OpenStore {
     /// Transition an open `Keyring` store to `Passphrase` mode by wrapping the
     /// existing DEK into `wrap.bin`, updating `custody.json` atomically, and
-    /// removing the old keyring entry. `db.sqlite` is never re-encrypted.
+    /// removing the old keyring entry. `client.sqlite` is never re-encrypted.
     pub fn set_password(
         &mut self,
         new_passphrase: &str,
@@ -75,7 +75,7 @@ impl OpenStore {
 
     /// Change an existing `Passphrase` store's password by verifying `current`
     /// against `wrap.bin`, then atomically rewrapping the SAME DEK under
-    /// `new_passphrase`. `db.sqlite` is untouched.
+    /// `new_passphrase`. `client.sqlite` is untouched.
     pub fn change_password(
         &mut self,
         current: &str,
@@ -191,7 +191,9 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use crate::custody::{create_store, open_store, CustodyError, CustodyMode, DB_FILE, WRAP_FILE};
+    use crate::custody::{
+        create_store, open_store, CustodyError, CustodyMode, CLIENT_DB_FILE, WRAP_FILE,
+    };
     use crate::keyring::{KeyringBackend, MemoryKeyring};
     use crate::wrap::KdfParams;
 
@@ -212,11 +214,9 @@ mod tests {
         let Some(ref mut st) = store else {
             panic!("create keyring store");
         };
-        let seed = [0x42u8; 16];
-        let sid = format!("05{}", "aa".repeat(32));
-        assert!(st.db.write_account(&seed, &sid, "Ada").is_ok());
+        let _ = fs::write(dir.join(CLIENT_DB_FILE), b"encrypted-client-sqlite");
         let dek_before = *st.dek;
-        let db_bytes_before = fs::read(dir.join(DB_FILE)).unwrap_or_default();
+        let db_bytes_before = fs::read(dir.join(CLIENT_DB_FILE)).unwrap_or_default();
 
         // 1. Keyring -> Passphrase (set_password)
         assert!(st
@@ -226,7 +226,7 @@ mod tests {
         assert!(dir.join(WRAP_FILE).exists());
         assert_eq!(*st.dek, dek_before);
         assert_eq!(
-            fs::read(dir.join(DB_FILE)).unwrap_or_default(),
+            fs::read(dir.join(CLIENT_DB_FILE)).unwrap_or_default(),
             db_bytes_before
         );
         // Keyring entry was removed.
@@ -253,10 +253,7 @@ mod tests {
         let Ok(mut st2) = reopened else {
             return;
         };
-        assert_eq!(
-            st2.db.read_account().ok().map(|a| a.display_name),
-            Some("Ada".to_string())
-        );
+        assert_eq!(*st2.dek, dek_before);
 
         // 3. Remove password refuses if keyring is locked (leaves wrap.bin intact!).
         let locked_kr = MemoryKeyring::locked();
@@ -275,10 +272,7 @@ mod tests {
         let via_keyring = open_store(&dir, None, &keyring, true);
         assert!(via_keyring.is_ok());
         if let Ok(s3) = via_keyring {
-            assert_eq!(
-                s3.db.read_account().ok().map(|a| a.display_name),
-                Some("Ada".to_string())
-            );
+            assert_eq!(*s3.dek, dek_before);
             let _ = s3.lock();
         }
         let _ = fs::remove_dir_all(&dir);

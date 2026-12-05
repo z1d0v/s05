@@ -2,7 +2,6 @@
 //! safe unlink erasure, and XDG paths for `s05`.
 
 pub mod custody;
-pub mod database;
 pub mod identity;
 pub mod keyring;
 pub mod mnemonic;

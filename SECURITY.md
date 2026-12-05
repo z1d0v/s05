@@ -34,12 +34,12 @@ Include:
   and `expect_used = "deny"` across all workspace crates; secret buffers are
   wrapped in `zeroize::Zeroizing`.
 - **Encrypted local custody:** Session account seeds, keys, conversations,
-  messages, and device-local state live inside `libsession`'s ChaCha20-encrypted
-  `client.sqlite`, while `db.sqlite` stores only non-secret account/UI metadata
-  (`0600` files, `0700` store & cache directories). An independent random 32-byte
-  database encryption key is protected by either a user password (`wrap.bin`
-  with Argon2id13 + XChaCha20-Poly1305), Linux Secret Service (RFC 2409
-  DH-encrypted session), or ephemeral `--mode memory`.
+  messages, and all device-local settings live inside a single ChaCha20-encrypted
+  `libsession` database (`client.sqlite`, mode `0600`, inside a `0700` store
+  directory). An independent random 32-byte database encryption key is protected
+  by either a user password (`wrap.bin` with Argon2id13 + XChaCha20-Poly1305),
+  Linux Secret Service (RFC 2409 DH-encrypted session), or ephemeral
+  `--mode memory`.
 - **Secret isolation:** Passwords, keys, and seeds are never accepted via argv
   or environment variables. Password prompts never echo characters or `*`. On
   normal startup, `s05` hands only the independent 32-byte database encryption

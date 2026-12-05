@@ -184,6 +184,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                 helper_rx = Some(rx);
                 if already_ready {
                     helper_ready = true;
+                    runner.flush_pending_ui_kv().await;
                     let id = runner.next_cmd_id("list");
                     let _ = runner
                         .send_helper(&HelperCommand::ListConversations { id })
@@ -223,7 +224,20 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                        let _ = incoming_tx.send(msg.clone());
                                    }
                                }
-                               media.on_helper_event(&runner, &mut state, &ev).await;
+                               media.on_helper_event(&mut runner, &mut state, &ev).await;
+                               if let HelperEvent::Ready {
+                                   proto,
+                                   ref session_id,
+                                   ref display_name,
+                                   ref ui,
+                               } = ev
+                               {
+                                   if proto == sc_client::protocol::PROTOCOL_VERSION {
+                                       runner.apply_ready_state(&mut state, session_id, display_name, ui);
+                                       media.load_downloads_json(runner.get_ui_kv(crate::audio_play::DOWNLOADED_FILES_KEY));
+                                       runner.flush_pending_ui_kv().await;
+                                   }
+                               }
                                if let HelperEvent::Profile {
                                    ref id,
                                    ref name,

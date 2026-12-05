@@ -146,6 +146,10 @@ pub enum HelperCommand {
     RevealMnemonic {
         id: String,
     },
+    SetKv {
+        key: String,
+        value: String,
+    },
     Shutdown,
 }
 
@@ -344,6 +348,7 @@ impl HelperCommand {
                 json!({ "c": "delete_account_network", "id": id })
             }
             Self::RevealMnemonic { id } => json!({ "c": "reveal_mnemonic", "id": id }),
+            Self::SetKv { key, value } => json!({ "c": "set_kv", "key": key, "value": value }),
             Self::Shutdown => json!({ "c": "shutdown" }),
         }
     }
@@ -527,6 +532,8 @@ mod tests {
             HelperEvent::Ready {
                 proto: PROTOCOL_VERSION,
                 session_id: "05abcd".to_string(),
+                display_name: String::new(),
+                ui: std::collections::BTreeMap::new(),
             }
         );
 

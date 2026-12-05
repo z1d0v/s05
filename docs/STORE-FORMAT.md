@@ -1,28 +1,32 @@
 # Store Format and Key Custody
 
-`s05` separates encrypted identity/UI custody (`db.sqlite`) from
-`libsession`'s authoritative message and contact store (`client.sqlite`).
+`s05` uses a **single encrypted SQLite database** (`client.sqlite`, owned by
+`libsession` and ChaCha20-encrypted with an independent 32-byte key) alongside
+lightweight key-custody metadata (`custody.json`, `wrap.bin`, `store.lock`).
 
 ## Directory Layout and Permissions
 
 - Store directory: mode `0700` (default `~/.local/share/s05/store`)
 - Ownership marker: `.s05-owned` (mode `0600`, required before unlink wipe)
 - Custody metadata: `custody.json` (mode `0600`)
-- Encrypted identity & UI store: `db.sqlite` (mode `0600`)
 - Wrapped key (passphrase mode): `wrap.bin` (mode `0600`)
 - Single-writer lock: `store.lock` (mode `0600`, POSIX `flock`)
 - Live CLI control socket (only while TUI holds `store.lock`): `control.sock` (mode `0600`, `SO_PEERCRED` UID verified, unlinked on exit)
-- Native helper store (single source of truth for messages/contacts):
-  `client.sqlite`, `client-net/`, `attachment-cache/`, `display-cache/`
+- Encrypted `libsession` database (single source of truth for the account seed,
+  messages, contacts, and device-local `s05.*` KV settings):
+  `client.sqlite` (mode `0600`), `client-net/` (mode `0700`), `attachment-cache/`, `display-cache/`
 
-## SQLCipher Database (`db.sqlite`)
+## Single Encrypted Database (`client.sqlite`)
 
-- SQLCipher 4 with raw 32-byte key: `PRAGMA key = "x'<64-hex-chars>'"`
-- Verified on open via `SELECT count(*) FROM sqlite_master` and `PRAGMA integrity_check`
-- Tables:
-  - `identity (id INTEGER PRIMARY KEY CHECK (id = 1), seed BLOB NOT NULL CHECK (length(seed) = 16), session_id TEXT, display_name TEXT)`
-  - `app_format (id INTEGER PRIMARY KEY CHECK (id = 1), format INTEGER NOT NULL)` (current format: `1`; newer formats are refused untouched with `format_newer`)
-  - `ui_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)` (UI-only metadata such as local archive flags, notification previews, and downloaded attachment records; never duplicates messages or send states)
+- ChaCha20-encrypted SQLite managed by `libsession` using an independent random
+  32-byte key (`dek`) passed over `fd 3` (`S05_CLIENT_KEY_FD=3`).
+- The account seed is generated and stored exclusively inside `client.sqlite`
+  (or adopted once via `fd 4` on recovery-phrase restore) and is never written
+  to a second database or stored in plaintext.
+- Device-local `s05` preferences and metadata (`s05.ui.theme`,
+  `s05.ui.notify_preview`, `s05.ui.typing_indicators`, `s05.ui.read_receipts`,
+  `s05.ui.downloaded_files`, `s05.block_windows.<id>`, `s05.forget_before.<id>`)
+  live in `libsession`'s encrypted `globals` KV table — never in synced swarm configs.
 
 ## `custody.json`
 

@@ -45,7 +45,6 @@ hex = "0.4"
 hkdf = "0.12"
 num-bigint = "0.4"
 ratatui = "0.29"
-rusqlite = { version = "0.43", features = ["bundled-sqlcipher"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"

@@ -170,23 +170,15 @@ async fn run_profile_standalone(
         Ok(s) => s,
         Err(err) => return err_response(err),
     };
-    let account = match store.db.read_account() {
-        Ok(a) if a.linked => a,
-        Ok(_) => {
-            let _ = store.lock();
-            return err_response("No linked account in store.");
-        }
-        Err(err) => {
-            let _ = store.lock();
-            return err_response(err.to_string());
-        }
-    };
+    if !store.has_account() {
+        let _ = store.lock();
+        return err_response("No linked account in store.");
+    }
     let mode = match store.meta.mode {
         CustodyMode::Passphrase => "passphrase",
         CustodyMode::Keyring => "keyring",
         CustodyMode::Memory => "memory",
     };
-    let mut legacy_seed = store.db.read_seed().ok().flatten();
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
         return err_response("s05-client binary not found.");
@@ -195,33 +187,38 @@ async fn run_profile_standalone(
         bin,
         db_path: store_dir.join("client.sqlite"),
         cache_dir: Some(store_dir.join("client-net")),
-        display_name: (!account.display_name.is_empty()).then_some(account.display_name.clone()),
+        display_name: None,
         rename: false,
     };
-    let had_legacy_seed = legacy_seed.is_some();
-    let (mut client, mut events) =
-        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
-            Ok(pair) => pair,
-            Err(err) => {
-                let _ = store.lock();
-                return err_response(err.to_string());
-            }
-        };
-    if had_legacy_seed {
-        let _ = store.db.clear_seed();
-    }
+    let (mut client, mut events) = match LiveClient::spawn(&cfg, &store.dek, None) {
+        Ok(pair) => pair,
+        Err(err) => {
+            let _ = store.lock();
+            return err_response(err.to_string());
+        }
+    };
 
-    let mut display_name = account.display_name;
+    let mut session_id = String::new();
+    let mut display_name = String::new();
     let mut has_photo = false;
     let ready_deadline = Instant::now() + Duration::from_secs(15);
     let mut ready = false;
     loop {
         match tokio::time::timeout_at(ready_deadline, events.recv()).await {
-            Ok(Some(HelperEvent::Ready { proto, .. })) => {
+            Ok(Some(HelperEvent::Ready {
+                proto,
+                session_id: sid,
+                display_name: dname,
+                ..
+            })) => {
                 if proto != PROTOCOL_VERSION {
                     let _ = client.shutdown().await;
                     let _ = store.lock();
                     return err_response("Incompatible s05-client protocol version.");
+                }
+                session_id = sid;
+                if display_name.is_empty() && !dname.is_empty() {
+                    display_name = dname;
                 }
                 ready = true;
                 break;
@@ -301,7 +298,6 @@ async fn run_profile_standalone(
                         );
                     }
                     display_name = updated;
-                    let _ = store.db.update_display_name(&display_name);
                     break;
                 }
                 Ok(Some(HelperEvent::Closed { reason })) => {
@@ -374,7 +370,7 @@ async fn run_profile_standalone(
         exit_code: 0,
         payload: json!({
             "ok": true,
-            "sessionId": account.session_id.unwrap_or_default(),
+            "sessionId": session_id,
             "displayName": display_name,
             "hasPhoto": has_photo,
             "mode": mode,

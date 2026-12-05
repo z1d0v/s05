@@ -1,6 +1,7 @@
 //! Side-effect executor bridging `sc_core::app::Effect`, `sc-store`, and
 //! the out-of-process async `sc_client::live::LiveClient`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -14,8 +15,7 @@ use sc_core::workspace::WorkspaceState;
 use sc_store::custody::{
     create_store, inspect_custody, open_store, CustodyError, CustodyMode, OpenStore,
 };
-use sc_store::database::DbError;
-use sc_store::identity::{clean_display_name, generate_identity, identity_from_phrase};
+use sc_store::identity::{clean_display_name, identity_from_phrase};
 use sc_store::keyring::SecretServiceKeyring;
 use sc_store::resolve_paths;
 use sc_store::wrap::{KdfParams, WrapError};
@@ -73,6 +73,8 @@ pub struct EffectRunner {
     open_store: Option<OpenStore>,
     live_client: Option<LiveClient>,
     pending_helper_rx: Option<mpsc::Receiver<HelperEvent>>,
+    ui_kv: BTreeMap<String, String>,
+    pending_ui_kv: BTreeMap<String, String>,
     cli_theme_override: bool,
     theme_modified_in_session: bool,
     pending_rename: bool,
@@ -92,6 +94,8 @@ impl EffectRunner {
             open_store: None,
             live_client: None,
             pending_helper_rx: None,
+            ui_kv: BTreeMap::new(),
+            pending_ui_kv: BTreeMap::new(),
             cli_theme_override,
             theme_modified_in_session: false,
             pending_rename: false,
@@ -152,15 +156,10 @@ impl EffectRunner {
             Err(err) => return Err(err.to_string()),
         };
 
-        let saved_theme = runner
-            .open_store
-            .as_ref()
-            .and_then(|s| s.db.get_ui_state("theme").ok().flatten())
-            .and_then(|raw| Theme::parse(&raw));
         let theme = if runner.cli_theme_override {
             Theme::parse(&decision.theme).unwrap_or_default()
         } else {
-            saved_theme.unwrap_or_default()
+            Theme::default()
         };
         let state = AppState::new(initial_mode, theme, detect_limited_terminal());
         Ok((runner, state))
@@ -176,6 +175,77 @@ impl EffectRunner {
 
     pub(crate) fn open_store(&self) -> Option<&OpenStore> {
         self.open_store.as_ref()
+    }
+
+    pub(crate) fn get_ui_kv(&self, key: &str) -> Option<&str> {
+        self.ui_kv.get(key).map(String::as_str)
+    }
+
+    /// Persist a UI setting in `libsession`'s encrypted `client.sqlite` `globals`
+    /// KV store (queuing until `s05-client` is live if called during onboarding).
+    pub(crate) async fn set_ui_kv(&mut self, key: &str, value: &str) {
+        self.ui_kv.insert(key.to_string(), value.to_string());
+        if self.live_client.is_some() {
+            let _ = self
+                .send_helper(&HelperCommand::SetKv {
+                    key: key.to_string(),
+                    value: value.to_string(),
+                })
+                .await;
+        } else {
+            self.pending_ui_kv
+                .insert(key.to_string(), value.to_string());
+        }
+    }
+
+    /// Flush any UI settings toggled before `s05-client` became ready.
+    pub async fn flush_pending_ui_kv(&mut self) {
+        if self.live_client.is_none() || self.pending_ui_kv.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending_ui_kv);
+        for (key, value) in pending {
+            let _ = self.send_helper(&HelperCommand::SetKv { key, value }).await;
+        }
+    }
+
+    /// Hydrate account identity and UI settings pushed from `client.sqlite` in `Ready`.
+    pub fn apply_ready_state(
+        &mut self,
+        state: &mut AppState,
+        session_id: &str,
+        display_name: &str,
+        ui: &BTreeMap<String, String>,
+    ) {
+        for (k, v) in ui {
+            if !self.pending_ui_kv.contains_key(k) {
+                self.ui_kv.insert(k.clone(), v.clone());
+            }
+        }
+        if !self.cli_theme_override && !self.theme_modified_in_session {
+            if let Some(raw) = self.ui_kv.get("theme") {
+                if let Some(saved) = Theme::parse(raw) {
+                    state.theme = saved;
+                }
+            }
+        }
+        if let Some(ws) = state.workspace_mut() {
+            if !session_id.is_empty() {
+                ws.account.session_id = session_id.to_string();
+            }
+            if !display_name.is_empty() && ws.account.display_name.is_empty() {
+                ws.account.display_name = display_name.to_string();
+            }
+            ws.notify_preview = self
+                .ui_kv
+                .get("notify_preview")
+                .is_none_or(|v| v != "false");
+            ws.typing_indicators = self
+                .ui_kv
+                .get("typing_indicators")
+                .is_none_or(|v| v != "false");
+            ws.read_receipts = self.ui_kv.get("read_receipts").is_none_or(|v| v != "false");
+        }
     }
 
     pub(crate) fn store_and_keyring_mut(
@@ -224,32 +294,26 @@ impl EffectRunner {
         self.ensure_live_client().map(|rx| (rx, false))
     }
 
-    /// Spawn `s05-client` if the store is unlocked with a linked account and
-    /// no helper is currently running.
+    /// Spawn `s05-client` if the store is unlocked with a `client.sqlite` account
+    /// and no helper is currently running.
     pub fn ensure_live_client(&mut self) -> Option<mpsc::Receiver<HelperEvent>> {
         if self.live_client.is_some() {
             return None;
         }
         let store = self.open_store.as_ref()?;
-        let acc = store.db.read_account().ok()?;
-        if !acc.linked {
+        if !store.has_account() {
             return None;
         }
-        let mut legacy_seed = store.db.read_seed().ok().flatten();
         let bin = resolve_helper_binary()?;
         let cfg = LiveClientConfig {
             bin,
             db_path: self.store_dir.join("client.sqlite"),
             cache_dir: Some(self.store_dir.join("client-net")),
-            display_name: (!acc.display_name.is_empty()).then_some(acc.display_name),
+            display_name: None,
             rename: self.pending_rename,
         };
-        let had_legacy_seed = legacy_seed.is_some();
-        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
+        match LiveClient::spawn(&cfg, &store.dek, None) {
             Ok((client, rx)) => {
-                if had_legacy_seed {
-                    let _ = store.db.clear_seed();
-                }
                 self.pending_rename = false;
                 self.live_client = Some(client);
                 Some(rx)
@@ -272,7 +336,7 @@ impl EffectRunner {
         client.send_command(cmd).await.map_err(|e| e.to_string())
     }
 
-    /// Sync a display name pushed from the network into `db.sqlite` and `AppState`.
+    /// Sync a display name pushed from the network into `AppState`.
     pub fn sync_profile_name(&self, state: &mut AppState, name: &str) {
         let trimmed = name.trim();
         if trimmed.is_empty() {
@@ -281,9 +345,6 @@ impl EffectRunner {
         if let Some(ws) = state.workspace_mut() {
             if ws.account.display_name != trimmed {
                 ws.account.display_name = trimmed.to_string();
-                if let Some(store) = &self.open_store {
-                    let _ = store.db.update_display_name(trimmed);
-                }
             }
         }
     }
@@ -331,7 +392,7 @@ impl EffectRunner {
                     ) {
                         Ok(store) => {
                             if self.theme_modified_in_session && !self.cli_theme_override {
-                                let _ = store.db.set_ui_state("theme", state.theme.as_str());
+                                self.set_ui_kv("theme", state.theme.as_str()).await;
                             }
                             self.open_store = Some(store);
                             state.notice = None;
@@ -351,7 +412,7 @@ impl EffectRunner {
                     ) {
                         Ok(store) => {
                             if self.theme_modified_in_session && !self.cli_theme_override {
-                                let _ = store.db.set_ui_state("theme", state.theme.as_str());
+                                self.set_ui_kv("theme", state.theme.as_str()).await;
                             }
                             self.open_store = Some(store);
                             state.notice = None;
@@ -364,23 +425,14 @@ impl EffectRunner {
                 Effect::UnlockPassphraseStore(pass) => {
                     match open_store(&self.store_dir, Some(&pass), &self.keyring, false) {
                         Ok(store) => {
-                            if !self.cli_theme_override && !self.theme_modified_in_session {
-                                if let Ok(Some(raw)) = store.db.get_ui_state("theme") {
-                                    if let Some(saved) = Theme::parse(&raw) {
-                                        state.theme = saved;
-                                    }
-                                }
-                            } else if self.theme_modified_in_session {
-                                let _ = store.db.set_ui_state("theme", state.theme.as_str());
+                            if self.theme_modified_in_session && !self.cli_theme_override {
+                                self.set_ui_kv("theme", state.theme.as_str()).await;
                             }
                             state.mode = post_unlock_mode(&store);
                             state.notice = None;
                             self.open_store = Some(store);
                         }
-                        Err(
-                            CustodyError::Wrap(WrapError::UnwrapFailed)
-                            | CustodyError::Db(DbError::KeyRefused),
-                        ) => {
+                        Err(CustodyError::Wrap(WrapError::UnwrapFailed)) => {
                             state.notice = Some("Wrong password. Try again.".to_string());
                         }
                         Err(err) => state.notice = Some(err.to_string()),
@@ -399,47 +451,33 @@ impl EffectRunner {
                                 )
                                 .await
                                 {
-                                    Ok(Some((sid, client, rx))) => {
-                                        let write_res = self
-                                            .open_store
-                                            .as_ref()
-                                            .map(|s| s.db.write_account_metadata(&sid, &name));
-                                        match write_res {
-                                            Some(Ok(())) => {
-                                                self.live_client = Some(client);
-                                                self.pending_helper_rx = Some(rx);
-                                                self.pending_rename = false;
-                                                state.notice = None;
-                                                if let Some(store) = &self.open_store {
-                                                    state.mode = post_unlock_mode(store);
-                                                }
-                                            }
-                                            Some(Err(err)) => {
-                                                let mut client = client;
-                                                let _ = client.shutdown().await;
-                                                state.notice = Some(err.to_string());
-                                            }
-                                            None => {}
+                                    Ok(Some((ready, client, rx))) => {
+                                        self.live_client = Some(client);
+                                        self.pending_helper_rx = Some(rx);
+                                        self.pending_rename = false;
+                                        state.notice = None;
+                                        if let Some(store) = &self.open_store {
+                                            state.mode = workspace_mode_for(
+                                                store,
+                                                ready.session_id.clone(),
+                                                if ready.display_name.is_empty() {
+                                                    name
+                                                } else {
+                                                    ready.display_name.clone()
+                                                },
+                                            );
+                                            self.apply_ready_state(
+                                                state,
+                                                &ready.session_id,
+                                                &ready.display_name,
+                                                &ready.ui,
+                                            );
                                         }
                                     }
-                                    Ok(None) => match generate_identity() {
-                                        Ok(id) => {
-                                            if let Some(store) = &self.open_store {
-                                                if let Err(err) = store.db.write_account(
-                                                    &id.seed,
-                                                    &id.session_id,
-                                                    &name,
-                                                ) {
-                                                    state.notice = Some(err.to_string());
-                                                } else {
-                                                    self.pending_rename = true;
-                                                    state.notice = None;
-                                                    state.mode = post_unlock_mode(store);
-                                                }
-                                            }
-                                        }
-                                        Err(err) => state.notice = Some(err.to_string()),
-                                    },
+                                    Ok(None) => {
+                                        state.notice =
+                                            Some("s05-client binary not found.".to_string());
+                                    }
                                     Err(err) => state.notice = Some(err),
                                 }
                             }
@@ -460,39 +498,27 @@ impl EffectRunner {
                                 )
                                 .await
                                 {
-                                    Ok(Some((sid, client, rx))) => {
-                                        let write_res = self
-                                            .open_store
-                                            .as_ref()
-                                            .map(|s| s.db.write_account_metadata(&sid, ""));
-                                        match write_res {
-                                            Some(Ok(())) => {
-                                                self.live_client = Some(client);
-                                                self.pending_helper_rx = Some(rx);
-                                                state.notice = None;
-                                                if let Some(store) = &self.open_store {
-                                                    state.mode = post_unlock_mode(store);
-                                                }
-                                            }
-                                            Some(Err(err)) => {
-                                                let mut client = client;
-                                                let _ = client.shutdown().await;
-                                                state.notice = Some(err.to_string());
-                                            }
-                                            None => {}
+                                    Ok(Some((ready, client, rx))) => {
+                                        self.live_client = Some(client);
+                                        self.pending_helper_rx = Some(rx);
+                                        state.notice = None;
+                                        if let Some(store) = &self.open_store {
+                                            state.mode = workspace_mode_for(
+                                                store,
+                                                ready.session_id.clone(),
+                                                ready.display_name.clone(),
+                                            );
+                                            self.apply_ready_state(
+                                                state,
+                                                &ready.session_id,
+                                                &ready.display_name,
+                                                &ready.ui,
+                                            );
                                         }
                                     }
                                     Ok(None) => {
-                                        if let Some(store) = &self.open_store {
-                                            if let Err(err) =
-                                                store.db.write_account(&id.seed, &id.session_id, "")
-                                            {
-                                                state.notice = Some(err.to_string());
-                                            } else {
-                                                state.notice = None;
-                                                state.mode = post_unlock_mode(store);
-                                            }
-                                        }
+                                        state.notice =
+                                            Some("s05-client binary not found.".to_string());
                                     }
                                     Err(err) => state.notice = Some(err),
                                 }
@@ -548,41 +574,21 @@ impl EffectRunner {
     }
 }
 
+fn workspace_mode_for(store: &OpenStore, session_id: String, display_name: String) -> AppMode {
+    let mut ws = WorkspaceState::new(AccountInfo {
+        session_id,
+        display_name,
+        has_password: store.meta.mode == CustodyMode::Passphrase,
+    });
+    ws.memory_only = store.meta.mode == CustodyMode::Memory;
+    ws.initial_chat_pending = true;
+    AppMode::Workspace(Box::new(ws))
+}
+
 fn post_unlock_mode(store: &OpenStore) -> AppMode {
-    let has_password = store.meta.mode == CustodyMode::Passphrase;
-    let memory_only = store.meta.mode == CustodyMode::Memory;
-    let notify_preview = store
-        .db
-        .get_ui_state("notify_preview")
-        .ok()
-        .flatten()
-        .is_none_or(|v| v != "false");
-    let typing_indicators = store
-        .db
-        .get_ui_state("typing_indicators")
-        .ok()
-        .flatten()
-        .is_none_or(|v| v != "false");
-    let read_receipts = store
-        .db
-        .get_ui_state("read_receipts")
-        .ok()
-        .flatten()
-        .is_none_or(|v| v != "false");
-    match store.db.read_account() {
-        Ok(acc) if acc.linked => {
-            let mut ws = WorkspaceState::new(AccountInfo {
-                session_id: acc.session_id.unwrap_or_default(),
-                display_name: acc.display_name,
-                has_password,
-            });
-            ws.notify_preview = notify_preview;
-            ws.typing_indicators = typing_indicators;
-            ws.read_receipts = read_receipts;
-            ws.memory_only = memory_only;
-            ws.initial_chat_pending = true;
-            AppMode::Workspace(Box::new(ws))
-        }
-        _ => AppMode::Onboarding(OnboardingScreen::Welcome { selected: 0 }),
+    if store.has_account() {
+        workspace_mode_for(store, String::new(), String::new())
+    } else {
+        AppMode::Onboarding(OnboardingScreen::Welcome { selected: 0 })
     }
 }

@@ -226,20 +226,11 @@ async fn listen_standalone(
             return 1;
         }
     };
-    let account = match store.db.read_account() {
-        Ok(a) if a.linked => a,
-        Ok(_) => {
-            let _ = store.lock();
-            eprintln!("No linked account in store.");
-            return 1;
-        }
-        Err(err) => {
-            let _ = store.lock();
-            eprintln!("{err}");
-            return 1;
-        }
-    };
-    let mut legacy_seed = store.db.read_seed().ok().flatten();
+    if !store.has_account() {
+        let _ = store.lock();
+        eprintln!("No linked account in store.");
+        return 1;
+    }
     let Some(bin) = resolve_helper_binary() else {
         let _ = store.lock();
         eprintln!("s05-client binary not found.");
@@ -250,22 +241,19 @@ async fn listen_standalone(
         bin,
         db_path: store_dir.join("client.sqlite"),
         cache_dir: Some(store_dir.join("client-net")),
-        display_name: (!account.display_name.is_empty()).then_some(account.display_name),
+        display_name: None,
         rename: false,
     };
-    let had_legacy_seed = legacy_seed.is_some();
-    let (mut client, mut events) =
-        match LiveClient::spawn(&cfg, &store.dek, legacy_seed.as_deref_mut()) {
-            Ok(pair) => pair,
-            Err(err) => {
-                let _ = store.lock();
-                eprintln!("{err}");
-                return 1;
-            }
-        };
-    if had_legacy_seed {
-        let _ = store.db.clear_seed();
-    }
+    let (mut client, mut events) = match LiveClient::spawn(&cfg, &store.dek, None) {
+        Ok(pair) => pair,
+        Err(err) => {
+            let _ = store.lock();
+            eprintln!("{err}");
+            return 1;
+        }
+    };
+
+    let self_session_id;
 
     let ready_limit = Instant::now() + Duration::from_secs(15);
     let ready_deadline = deadline.map_or(ready_limit, |d| d.min(ready_limit));
@@ -287,7 +275,9 @@ async fn listen_standalone(
                 return 1;
             }
             maybe_ev = events.recv() => match maybe_ev {
-                Some(HelperEvent::Ready { proto, .. }) => {
+                Some(HelperEvent::Ready {
+                    proto, session_id, ..
+                }) => {
                     if proto != PROTOCOL_VERSION {
                         eprintln!(
                             "Incompatible s05-client protocol version {proto} (expected {PROTOCOL_VERSION})."
@@ -296,6 +286,7 @@ async fn listen_standalone(
                         let _ = store.lock();
                         return 1;
                     }
+                    self_session_id = session_id;
                     break;
                 }
                 Some(HelperEvent::Closed { reason }) => {
@@ -317,13 +308,7 @@ async fn listen_standalone(
 
     let chat_filter = match chat_filter {
         Some(target) => {
-            match resolve_standalone_chat(
-                &mut client,
-                &mut events,
-                account.session_id.as_deref().unwrap_or(""),
-                &target,
-            )
-            .await
+            match resolve_standalone_chat(&mut client, &mut events, &self_session_id, &target).await
             {
                 Ok(id) => Some(id),
                 Err(err) => {

@@ -1,15 +1,14 @@
 //! Audio playback (`ffplay` / `mpv` / `pw-play`) for received voice notes and
-//! encrypted `ui_state` persistence of downloaded-file paths (`downloaded` vs `missing`).
+//! encrypted `globals` KV persistence of downloaded-file paths (`downloaded` vs `missing`).
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 
 use sc_core::workspace::WorkspaceState;
-use sc_store::database::EncryptedDb;
 use tokio::process::{Child, Command};
 
-const DOWNLOADED_FILES_KEY: &str = "downloaded_files";
+pub(crate) const DOWNLOADED_FILES_KEY: &str = "downloaded_files";
 
 /// Background non-blocking audio player for voice messages and `.mp4`/audio files.
 pub struct ActiveAudioPlayer {
@@ -26,43 +25,43 @@ impl ActiveAudioPlayer {
                     .to_string(),
             );
         }
-        let candidates: [(&str, &[&str]); 3] = [
+        let candidates: &[(&str, &[&str])] = &[
             ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
             ("mpv", &["--no-video", "--really-quiet"]),
             ("pw-play", &[]),
         ];
         for (bin, args) in candidates {
-            let mut cmd = Command::new(bin);
-            cmd.args(args)
+            if let Ok(child) = Command::new(bin)
+                .args(*args)
                 .arg(path)
-                .kill_on_drop(true)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            if let Ok(child) = cmd.spawn() {
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+            {
                 return Ok(Self { child, key });
             }
         }
-        Err("Audio playback requires ffplay (ffmpeg), mpv, or pw-play on PATH.".to_string())
+        Err("Install ffplay, mpv, or pw-play to play audio".to_string())
     }
 
     pub fn key(&self) -> (i64, usize) {
         self.key
     }
 
-    /// True if the player process is still running.
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// Stop playback immediately.
     pub async fn stop(mut self) {
         let _ = self.child.kill().await;
     }
 }
 
 /// Encrypted per-store record of downloaded attachment paths (`"{library_id}:{index}" -> path`),
-/// persisted inside `db.sqlite`'s `ui_state` table so restarts show `downloaded` or `missing`.
+/// persisted inside `libsession`'s encrypted `client.sqlite` `globals` KV store so restarts
+/// show `downloaded` or `missing`.
 #[derive(Debug, Default)]
 pub struct DownloadedFilesCache {
     entries: HashMap<String, String>,
@@ -70,39 +69,34 @@ pub struct DownloadedFilesCache {
 }
 
 impl DownloadedFilesCache {
-    pub fn load_if_needed(&mut self, db: Option<&EncryptedDb>) {
-        if self.loaded {
-            return;
-        }
-        let Some(db) = db else {
-            return;
-        };
-        if let Ok(Some(raw)) = db.get_ui_state(DOWNLOADED_FILES_KEY) {
-            if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) {
+    pub fn load_from_json(&mut self, raw: Option<&str>) {
+        if let Some(raw) = raw {
+            if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(raw) {
                 self.entries = map;
             }
         }
         self.loaded = true;
     }
 
-    pub fn record(&mut self, db: Option<&EncryptedDb>, library_id: i64, index: usize, path: &str) {
-        if library_id <= 0 || path.is_empty() {
-            return;
+    pub fn load_if_needed(&mut self, raw: Option<&str>) {
+        if !self.loaded {
+            self.load_from_json(raw);
         }
-        self.load_if_needed(db);
+    }
+
+    pub fn record(&mut self, library_id: i64, index: usize, path: &str) -> Option<String> {
+        if library_id <= 0 || path.is_empty() {
+            return None;
+        }
         self.entries
             .insert(format!("{library_id}:{index}"), path.to_string());
-        if let Some(db) = db {
-            if let Ok(raw) = serde_json::to_string(&self.entries) {
-                let _ = db.set_ui_state(DOWNLOADED_FILES_KEY, &raw);
-            }
-        }
+        serde_json::to_string(&self.entries).ok()
     }
 
     /// Rehydrate `downloaded_path` / `download_missing` on every received attachment
     /// in `ws` against disk (`downloaded` if still present, `missing` if moved/deleted).
-    pub fn hydrate_workspace(&mut self, db: Option<&EncryptedDb>, ws: &mut WorkspaceState) {
-        self.load_if_needed(db);
+    pub fn hydrate_workspace(&mut self, raw: Option<&str>, ws: &mut WorkspaceState) {
+        self.load_if_needed(raw);
         if self.entries.is_empty() {
             return;
         }
@@ -129,20 +123,13 @@ impl DownloadedFilesCache {
 }
 
 /// Remove persisted download-path metadata for deleted message `library_ids`
-/// (leaves user-saved files on disk untouched).
-pub fn purge_downloaded_entries(db: Option<&EncryptedDb>, library_ids: &[i64]) {
-    let Some(db) = db else {
-        return;
-    };
+/// (leaves user-saved files on disk untouched), returning the updated JSON if changed.
+pub fn purge_downloaded_json(raw: Option<&str>, library_ids: &[i64]) -> Option<String> {
     if library_ids.is_empty() {
-        return;
+        return None;
     }
-    let Ok(Some(raw)) = db.get_ui_state(DOWNLOADED_FILES_KEY) else {
-        return;
-    };
-    let Ok(mut entries) = serde_json::from_str::<HashMap<String, String>>(&raw) else {
-        return;
-    };
+    let raw = raw?;
+    let mut entries = serde_json::from_str::<HashMap<String, String>>(raw).ok()?;
     let before = entries.len();
     entries.retain(|k, _| {
         k.split(':')
@@ -151,9 +138,9 @@ pub fn purge_downloaded_entries(db: Option<&EncryptedDb>, library_ids: &[i64]) {
             .is_none_or(|id| !library_ids.contains(&id))
     });
     if entries.len() != before {
-        if let Ok(updated) = serde_json::to_string(&entries) {
-            let _ = db.set_ui_state(DOWNLOADED_FILES_KEY, &updated);
-        }
+        serde_json::to_string(&entries).ok()
+    } else {
+        None
     }
 }
 
@@ -164,7 +151,6 @@ mod tests {
     use sc_core::app::AccountInfo;
     use sc_core::media::AttachmentInfo;
     use sc_core::workspace::{ChatMessage, Conversation, WorkspaceState};
-    use sc_store::database::EncryptedDb;
 
     use super::DownloadedFilesCache;
 
@@ -174,24 +160,18 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         assert!(fs::create_dir_all(&root).is_ok());
 
-        let db_path = root.join("db.sqlite");
         let saved_ok = root.join("present.mp4");
         let saved_gone = root.join("removed.pdf");
         assert!(fs::write(&saved_ok, b"audio").is_ok());
         assert!(fs::write(&saved_gone, b"pdf").is_ok());
 
-        let dek = [0x42u8; 32];
-        let Ok(db) = EncryptedDb::open(&db_path, &dek) else {
-            panic!("open db");
-        };
-
         let mut writer = DownloadedFilesCache::default();
-        writer.record(Some(&db), 10, 0, &saved_ok.to_string_lossy());
-        writer.record(Some(&db), 11, 0, &saved_gone.to_string_lossy());
+        let _ = writer.record(10, 0, &saved_ok.to_string_lossy());
+        let persisted = writer.record(11, 0, &saved_gone.to_string_lossy());
         // Simulate user deleting/moving the second file from ~/Downloads.
         assert!(fs::remove_file(&saved_gone).is_ok());
 
-        // Fresh cache after restart loads from encrypted db.sqlite and verifies disk.
+        // Fresh cache after restart loads from persisted globals KV JSON and verifies disk.
         let mut reader = DownloadedFilesCache::default();
         let peer = format!("05{}", "aa".repeat(32));
         let mut chat = Conversation::basic(peer, "Ada".to_string(), false);
@@ -238,7 +218,7 @@ mod tests {
         })
         .with_conversations(vec![chat]);
 
-        reader.hydrate_workspace(Some(&db), &mut ws);
+        reader.hydrate_workspace(persisted.as_deref(), &mut ws);
         let msgs = &ws.conversations[0].messages;
         assert_eq!(
             msgs[0].files[0].downloaded_path.as_deref(),

@@ -1622,10 +1622,26 @@ int serve_loop(session::client::Client& client, const fs::path& db_path) {
         }
     } catch (...) {
     }
+    std::string ready_display_name;
+    try {
+        ready_display_name = truncate_utf8(single_line(client.display_name(session::await)), 120);
+    } catch (...) {
+    }
+    nlohmann::json ready_ui = nlohmann::json::object();
+    for (const char* ui_key : {"theme", "notify_preview", "typing_indicators", "read_receipts", "downloaded_files"}) {
+        try {
+            if (auto val = client.core.globals.get_text(std::string{"s05.ui."} + ui_key)) {
+                ready_ui[ui_key] = *val;
+            }
+        } catch (...) {
+        }
+    }
     emit_frame({
             {"e", "ready"},
             {"proto", kProtoVersion},
             {"sessionId", client.core.globals.session_id_hex()},
+            {"displayName", ready_display_name},
+            {"ui", std::move(ready_ui)},
     });
     std::optional<bool> last_emitted_reached;
     std::optional<bool> last_emitted_https;
@@ -3289,6 +3305,22 @@ ON CONFLICT(account) DO UPDATE SET approved = 1
                 }
                 continue;
             }
+            if (command.value("c", "") == "set_kv") {
+                const std::string key = command.value("key", "");
+                const std::string value = command.value("value", "");
+                if (!key.empty() && key.size() <= 64 && value.size() <= 60 * 1024) {
+                    try {
+                        const std::string full_key = "s05.ui." + key;
+                        if (value.empty()) {
+                            client.core.globals.erase(full_key);
+                        } else {
+                            client.core.globals.set(full_key, value);
+                        }
+                    } catch (...) {
+                    }
+                }
+                continue;
+            }
             if (command.value("c", "") == "reveal_mnemonic") {
                 const std::string id = command.value("id", "");
                 nlohmann::json res = {{"e", "mnemonic"}, {"id", id}, {"ok", false}};
@@ -3983,14 +4015,20 @@ int run() {
     try {
         opened = open_client();
     } catch (const SQLite::Exception& ex) {
-        if (!not_a_database(ex)) {
+        if (!not_a_database(ex) || !restore_seed) {
+            if (not_a_database(ex)) {
+                fail("key-refused");
+            }
             throw;
         }
-        // The file belongs to another key (or pre-migration seed-derived key). Replace cleanly.
         replace_unreadable_client_db(db_path);
         opened = open_client();
     } catch (const std::exception& ex) {
-        if (std::string(ex.what()).find("not a database") == std::string::npos) {
+        const bool bad_db = std::string(ex.what()).find("not a database") != std::string::npos;
+        if (!bad_db || !restore_seed) {
+            if (bad_db) {
+                fail("key-refused");
+            }
             throw;
         }
         replace_unreadable_client_db(db_path);

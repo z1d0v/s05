@@ -19,7 +19,7 @@ use sc_store::resolve_paths;
 use crate::attach_fs::{
     complete_path, expand_home, home_dir, list_directory, safe_download_destination,
 };
-use crate::audio_play::{ActiveAudioPlayer, DownloadedFilesCache};
+use crate::audio_play::{ActiveAudioPlayer, DownloadedFilesCache, DOWNLOADED_FILES_KEY};
 use crate::effects::EffectRunner;
 use crate::voice::{
     clear_stale_voice_notes, default_voice_directory, release_voice_note, ActiveVoiceRecorder,
@@ -76,10 +76,15 @@ impl MediaRuntime {
 
     /// Rehydrate persisted download statuses (`downloaded` / `missing`) onto loaded messages.
     pub fn hydrate_downloads(&mut self, runner: &EffectRunner, state: &mut AppState) {
-        let db = runner.open_store().map(|s| &s.db);
+        let raw = runner.get_ui_kv(DOWNLOADED_FILES_KEY);
         if let Some(ws) = state.workspace_mut() {
-            self.downloads.hydrate_workspace(db, ws);
+            self.downloads.hydrate_workspace(raw, ws);
         }
+    }
+
+    /// Reload persisted download cache when `s05-client` pushes `ready.ui`.
+    pub fn load_downloads_json(&mut self, raw: Option<&str>) {
+        self.downloads.load_from_json(raw);
     }
 
     async fn start_audio_file(
@@ -155,7 +160,7 @@ impl MediaRuntime {
     /// Handle media-related `HelperEvent`s (`File`, `Image`, and voice cleanup on `Send`).
     pub async fn on_helper_event(
         &mut self,
-        runner: &EffectRunner,
+        runner: &mut EffectRunner,
         state: &mut AppState,
         event: &HelperEvent,
     ) {
@@ -169,12 +174,13 @@ impl MediaRuntime {
                 if let Some(dl) = self.pending_downloads.remove(id) {
                     if *ok {
                         if let Some(saved_path) = path {
-                            self.downloads.record(
-                                runner.open_store().map(|s| &s.db),
-                                dl.library_id,
-                                dl.index,
-                                saved_path,
-                            );
+                            self.downloads
+                                .load_if_needed(runner.get_ui_kv(DOWNLOADED_FILES_KEY));
+                            if let Some(updated) =
+                                self.downloads.record(dl.library_id, dl.index, saved_path)
+                            {
+                                runner.set_ui_kv(DOWNLOADED_FILES_KEY, &updated).await;
+                            }
                             if let Some(ws) = state.workspace_mut() {
                                 ws.apply_attachment_downloaded(
                                     dl.library_id,

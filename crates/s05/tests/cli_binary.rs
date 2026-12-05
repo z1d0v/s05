@@ -211,7 +211,7 @@ fn binary_dump_memory_mode_locks_and_erases_db() {
     };
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("mode=memory"));
-    assert!(!dir.join("db.sqlite").exists());
+    assert!(!dir.join("client.sqlite").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -328,6 +328,9 @@ fn cli_list_read_send_exit_codes_file_store_and_stdin_handling() {
 #[test]
 fn cli_create_link_whoami_listen_password_stdin_and_permissions() {
     let bin = env!("CARGO_BIN_EXE_s05");
+    if !helper_binary_available(bin) {
+        return;
+    }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())

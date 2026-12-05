@@ -14,13 +14,14 @@ TTY / CLI <--> [ s05 (Rust) ] --stdio pipes + fd 3--> [ s05-client (C++) ]
 
 1. **`s05` (Rust):** Owns the TUI (`ratatui` + `crossterm`), scriptable
    JSON CLI (`list`, `read`, `send`, `listen`, `whoami`, `create`, `link`),
-   encrypted key custody (`custody.json`, `wrap.bin`, Secret Service keyring,
-   non-secret UI/account metadata in `db.sqlite`), single-writer `flock`
-   locking (`store.lock`, mode `0600`), and push-based helper supervision.
+   key custody (`custody.json`, `wrap.bin`, Secret Service keyring),
+   single-writer `flock` locking (`store.lock`, mode `0600`), and push-based
+   helper supervision.
 2. **`s05-client` (C++ helper):** Links the pinned `z1d0v/libsession` fork
-   client layer and owns `client.sqlite` as the single source of truth for
-   the account seed, conversations, messages, send states, contacts, and
-   device-local state (block windows, hide cutoffs via `globals` KV). Receives
+   client layer and owns the single encrypted database `client.sqlite` for the
+   account seed, conversations, messages, send states, contacts, and all
+   device-local settings (theme, notification/typing/receipt toggles,
+   downloaded-file paths, block windows, hide cutoffs via `globals` KV). Receives
    only the independent 32-byte database encryption key over file descriptor 3
    (`S05_CLIENT_KEY_FD=3`) on normal launches — and a 16-byte seed strictly once
    over fd 4 (`S05_CLIENT_RESTORE_SEED_FD=4`) when restoring a recovery phrase —
@@ -33,7 +34,7 @@ TTY / CLI <--> [ s05 (Rust) ] --stdio pipes + fd 3--> [ s05-client (C++) ]
 | --- | --- | --- |
 | `sc-core` | Pure state machine (`update -> Vec<Effect>`), input-focus gate, message matching, `Clock`/`Transport` traits | Terminal I/O, network I/O, direct filesystem I/O |
 | `sc-ui` | Pure `ratatui` drawing: screen description in, cell grid out | App state, protocol knowledge, storage, network |
-| `sc-store` | SQLCipher 4 `db.sqlite` (identity + UI metadata), `custody.json`, `wrap.bin`, Secret Service keyring, 13-word mnemonic, XDG paths, `flock` lock | Terminal I/O, network I/O |
+| `sc-store` | Key custody (`custody.json`, `wrap.bin`, Secret Service keyring), 13-word mnemonic, XDG paths, `flock` lock | Terminal I/O, network I/O, SQLite |
 | `sc-client` | Frame codec, typed `Command`/`Event` protocol, push-based `LiveClient` | Terminal I/O, UI rendering |
 | `sc-cli` | CLI argv classification, `--version`, `--help`, exit codes (`0`/`1`/`2`), JSON command dispatch | TUI screen ownership |
 | `s05` | Binary entrypoint: wiring only | Business logic duplication |

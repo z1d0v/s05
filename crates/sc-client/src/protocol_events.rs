@@ -1,5 +1,7 @@
 //! Strongly typed incoming event parser for frames pushed from `s05-client`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -32,6 +34,8 @@ pub enum HelperEvent {
     Ready {
         proto: u32,
         session_id: String,
+        display_name: String,
+        ui: BTreeMap<String, String>,
     },
     Swarm {
         reached: bool,
@@ -224,14 +228,26 @@ impl HelperEvent {
     pub fn from_json_map(map: Map<String, Value>) -> Self {
         let name = str_field(&map, "e");
         match name.as_str() {
-            "ready" => Self::Ready {
-                proto: map
-                    .get("proto")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                    .min(u32::MAX as u64) as u32,
-                session_id: str_field(&map, "sessionId"),
-            },
+            "ready" => {
+                let mut ui = BTreeMap::new();
+                if let Some(obj) = map.get("ui").and_then(Value::as_object) {
+                    for (k, v) in obj {
+                        if let Some(s) = v.as_str() {
+                            ui.insert(k.clone(), s.to_string());
+                        }
+                    }
+                }
+                Self::Ready {
+                    proto: map
+                        .get("proto")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        .min(u32::MAX as u64) as u32,
+                    session_id: str_field(&map, "sessionId"),
+                    display_name: str_field(&map, "displayName"),
+                    ui,
+                }
+            }
             "swarm" => Self::Swarm {
                 reached: bool_field(&map, "reached"),
                 https_fallback: str_field(&map, "transport") == "https",

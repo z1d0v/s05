@@ -12,9 +12,7 @@ Arch Linux and Omarchy (`omarchy pkg aur add`, `yay`, `paru`, or `makepkg`):
 
 ## Dependencies
 
-- **Runtime (`depends`):** `gcc-libs`, `glibc` (prebuilt releases use
-  `--features vendored-openssl` so SQLCipher's crypto is linked statically and
-  runs cleanly across both OpenSSL 3 and OpenSSL 4 systems)
+- **Runtime (`depends`):** `gcc-libs`, `glibc` (`s05` has no SQLite/OpenSSL runtime dependency; `s05-client` links its static crypto/SQLCipher dependencies directly)
 - **Build (`makedepends`, source `PKGBUILD` only):** `cargo`, `cmake`, `file`,
   `gcc`, `git`, `m4`, `make`, `meson`, `nasm`, `ninja`, `pkgconf`, `python`,
   `rsync`

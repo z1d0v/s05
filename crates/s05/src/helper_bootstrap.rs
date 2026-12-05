@@ -2,6 +2,7 @@
 //! the independent 32-byte database encryption key (fd 3), passing a 16-byte
 //! restore seed strictly once on fd 4 only when linking an existing phrase.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -12,8 +13,16 @@ use zeroize::Zeroizing;
 
 use crate::helper_bridge::resolve_helper_binary;
 
+/// Initial account & UI state pushed by `s05-client` in its `ready` frame.
+#[derive(Debug, Clone)]
+pub(crate) struct BootstrapReady {
+    pub session_id: String,
+    pub display_name: String,
+    pub ui: BTreeMap<String, String>,
+}
+
 /// Spawn `s05-client` under `db_key` (fd 3), wait for `Ready`, and return the
-/// live `(session_id, LiveClient, Receiver<HelperEvent>)` without restarting.
+/// live `(BootstrapReady, LiveClient, Receiver<HelperEvent>)` without restarting.
 ///
 /// Returns `Ok(None)` when `s05-client` is not installed (hermetic Rust tests).
 pub(crate) async fn bootstrap_helper_live(
@@ -22,7 +31,7 @@ pub(crate) async fn bootstrap_helper_live(
     restore_seed: Option<&mut [u8; 16]>,
     display_name: &str,
     rename: bool,
-) -> Result<Option<(String, LiveClient, mpsc::Receiver<HelperEvent>)>, String> {
+) -> Result<Option<(BootstrapReady, LiveClient, mpsc::Receiver<HelperEvent>)>, String> {
     let Some(bin) = resolve_helper_binary() else {
         return Ok(None);
     };
@@ -35,15 +44,21 @@ pub(crate) async fn bootstrap_helper_live(
     };
     let (mut client, mut events) =
         LiveClient::spawn(&cfg, db_key, restore_seed).map_err(|e| e.to_string())?;
-    let mut session_id = None;
+    let mut ready = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, events.recv()).await {
         match ev {
             HelperEvent::Ready {
                 proto,
-                session_id: sid,
+                session_id,
+                display_name,
+                ui,
             } if proto == PROTOCOL_VERSION => {
-                session_id = Some(sid);
+                ready = Some(BootstrapReady {
+                    session_id,
+                    display_name,
+                    ui,
+                });
                 break;
             }
             HelperEvent::Ready { proto, .. } => {
@@ -59,11 +74,11 @@ pub(crate) async fn bootstrap_helper_live(
             _ => {}
         }
     }
-    let Some(session_id) = session_id else {
+    let Some(ready) = ready else {
         let _ = client.shutdown().await;
         return Err("Timed out waiting for s05-client to initialize the account.".to_string());
     };
-    Ok(Some((session_id, client, events)))
+    Ok(Some((ready, client, events)))
 }
 
 /// Initialize `client.sqlite`, optionally fetch its 13-word recovery phrase
@@ -76,8 +91,8 @@ pub(crate) async fn bootstrap_helper_account(
     display_name: &str,
     rename: bool,
     want_mnemonic: bool,
-) -> Result<Option<(String, Option<Zeroizing<String>>)>, String> {
-    let Some((session_id, mut client, mut events)) =
+) -> Result<Option<(BootstrapReady, Option<Zeroizing<String>>)>, String> {
+    let Some((ready, mut client, mut events)) =
         bootstrap_helper_live(store_dir, db_key, restore_seed, display_name, rename).await?
     else {
         return Ok(None);
@@ -122,5 +137,5 @@ pub(crate) async fn bootstrap_helper_account(
         }
     }
     let _ = client.shutdown().await;
-    Ok(Some((session_id, mnemonic)))
+    Ok(Some((ready, mnemonic)))
 }

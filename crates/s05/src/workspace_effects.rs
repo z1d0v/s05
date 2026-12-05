@@ -232,10 +232,14 @@ pub async fn execute_workspace_effect(
             }
             if let Some(ws) = state.workspace_mut() {
                 let removed_ids = ws.remove_conversation(&chat_id);
-                crate::audio_play::purge_downloaded_entries(
-                    runner.open_store().map(|s| &s.db),
+                if let Some(updated) = crate::audio_play::purge_downloaded_json(
+                    runner.get_ui_kv(crate::audio_play::DOWNLOADED_FILES_KEY),
                     &removed_ids,
-                );
+                ) {
+                    runner
+                        .set_ui_kv(crate::audio_play::DOWNLOADED_FILES_KEY, &updated)
+                        .await;
+                }
             }
             state.notice = Some("Contact forgotten".to_string());
             None

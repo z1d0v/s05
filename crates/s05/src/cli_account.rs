@@ -12,10 +12,7 @@ use sc_client::protocol::{HelperCommand, HelperEvent};
 use sc_store::custody::{
     create_store, inspect_custody, open_store, CustodyError, CustodyMode, OpenStore,
 };
-use sc_store::database::DbError;
-use sc_store::identity::{
-    clean_display_name, generate_identity, identity_from_phrase, phrase_from_seed,
-};
+use sc_store::identity::{clean_display_name, identity_from_phrase};
 use sc_store::keyring::SecretServiceKeyring;
 use sc_store::wrap::{KdfParams, WrapError};
 use serde_json::{json, Value};
@@ -169,8 +166,7 @@ pub fn open_cli_store(
                 );
             };
             open_store(store_dir, Some(&pass), &keyring, false).map_err(|err| match err {
-                CustodyError::Wrap(WrapError::UnwrapFailed)
-                | CustodyError::Db(DbError::KeyRefused) => {
+                CustodyError::Wrap(WrapError::UnwrapFailed) => {
                     "That s05 password was not accepted.".to_string()
                 }
                 other => other.to_string(),
@@ -189,9 +185,7 @@ fn mode_name(mode: CustodyMode) -> &'static str {
 }
 
 fn store_already_exists(store_dir: &Path) -> bool {
-    store_dir.join("custody.json").exists()
-        || store_dir.join("db.sqlite").exists()
-        || store_dir.join("client.sqlite").exists()
+    store_dir.join("custody.json").exists() || store_dir.join("client.sqlite").exists()
 }
 
 /// `s05 --store /abs/path whoami [--password-stdin]`
@@ -228,11 +222,17 @@ pub async fn run_whoami(decision: &CliDecision, store_dir: &Path) -> i32 {
         }
     };
     let mode = mode_name(store.meta.mode);
-    let account = match store.db.read_account() {
-        Ok(a) if a.linked => a,
-        Ok(_) => {
+    if !store.has_account() {
+        let _ = store.lock();
+        eprintln!("No linked account in store.");
+        return 1;
+    }
+    let ready = match bootstrap_helper_account(store_dir, &store.dek, None, "", false, false).await
+    {
+        Ok(Some((ready, _))) => ready,
+        Ok(None) => {
             let _ = store.lock();
-            eprintln!("No linked account in store.");
+            eprintln!("s05-client binary not found.");
             return 1;
         }
         Err(err) => {
@@ -244,8 +244,8 @@ pub async fn run_whoami(decision: &CliDecision, store_dir: &Path) -> i32 {
     let _ = store.lock();
     emit_json(&json!({
         "ok": true,
-        "sessionId": account.session_id.unwrap_or_default(),
-        "displayName": account.display_name,
+        "sessionId": ready.session_id,
+        "displayName": ready.display_name,
         "mode": mode,
         "store": store_dir.to_string_lossy(),
     }));
@@ -335,36 +335,10 @@ async fn run_create_inner(
     )
     .await
     {
-        Ok(Some((sid, maybe_phrase))) => {
-            if let Err(err) = store.db.write_account_metadata(&sid, &display_name) {
-                let _ = store.lock();
-                return Err((1, err.to_string()));
-            }
-            (sid, maybe_phrase)
-        }
+        Ok(Some((ready, maybe_phrase))) => (ready.session_id, maybe_phrase),
         Ok(None) => {
-            let id = match generate_identity() {
-                Ok(id) => id,
-                Err(err) => {
-                    let _ = store.lock();
-                    return Err((1, err.to_string()));
-                }
-            };
-            let phrase = match phrase_from_seed(&id.seed) {
-                Ok(p) => p,
-                Err(err) => {
-                    let _ = store.lock();
-                    return Err((1, err.to_string()));
-                }
-            };
-            if let Err(err) = store
-                .db
-                .write_account(&id.seed, &id.session_id, &display_name)
-            {
-                let _ = store.lock();
-                return Err((1, err.to_string()));
-            }
-            (id.session_id, Some(phrase))
+            let _ = store.lock();
+            return Err((1, "s05-client binary not found.".to_string()));
         }
         Err(err) => {
             let _ = store.lock();
@@ -489,20 +463,10 @@ async fn persist_new_account(
     )
     .await
     {
-        Ok(Some((sid, _))) => {
-            if let Err(err) = store.db.write_account_metadata(&sid, display_name) {
-                let _ = store.lock();
-                return Err(err.to_string());
-            }
-        }
+        Ok(Some(_)) => {}
         Ok(None) => {
-            if let Err(err) = store
-                .db
-                .write_account(&id.seed, &id.session_id, display_name)
-            {
-                let _ = store.lock();
-                return Err(err.to_string());
-            }
+            let _ = store.lock();
+            return Err("s05-client binary not found.".to_string());
         }
         Err(err) => {
             let _ = store.lock();

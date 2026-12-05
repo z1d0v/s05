@@ -1,6 +1,6 @@
 [package]
 name = "sc-store"
-description = "Encrypted SQLCipher custody, Argon2id/XChaCha20 key wrapping, Secret Service keyring, and mnemonic derivation for s05"
+description = "Key custody (Argon2id/XChaCha20 key wrapping, Secret Service keyring), store locking, and mnemonic derivation for s05"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,9 +10,6 @@ publish.workspace = true
 
 [lints]
 workspace = true
-
-[features]
-vendored-openssl = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 
 [dependencies]
 aes.workspace = true
@@ -25,7 +22,6 @@ getrandom.workspace = true
 hex.workspace = true
 hkdf.workspace = true
 num-bigint.workspace = true
-rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

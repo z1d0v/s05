@@ -66,5 +66,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build g++ python3 m4 file make rsync pkg-config
-      - name: Build pinned s05-client and run native C++ tests
-        run: scripts/build-native.sh
+      - name: Build pinned s05-client and run native + helper tests
+        run: |
+          scripts/build-native.sh
+          native/.build/tests/send-state-test
+          native/.build/tests/envelope-check
+          cargo test -p sc-client --test helper_roundtrip
+          cargo test -p s05 --test cli_binary --test pty_smoke

@@ -68,7 +68,10 @@ async fn helper_frame_round_trip_on_disposable_store() {
         let Ok(Some(ev)) = tokio::time::timeout(Duration::from_secs(5), events.recv()).await else {
             break;
         };
-        if let HelperEvent::Ready { proto, session_id } = ev {
+        if let HelperEvent::Ready {
+            proto, session_id, ..
+        } = ev
+        {
             ready_proto = proto;
             ready_id = session_id;
             break;
@@ -193,15 +196,25 @@ async fn helper_frame_round_trip_on_disposable_store() {
     }
     assert!(saw_search, "expected search_results reply");
 
+    // Persist a UI KV setting inside libsession's encrypted globals table before shutdown.
+    assert!(client
+        .send_command(&HelperCommand::SetKv {
+            key: "theme".to_string(),
+            value: "muted".to_string(),
+        })
+        .await
+        .is_ok());
+
     assert!(client.shutdown().await.is_ok());
 
     // 5. Reopen existing client.sqlite with ONLY db_key on fd 3 (no seed!) and
-    // verify libsession retains the same identity and can reveal the 13-word mnemonic.
+    // verify libsession retains the same identity, persisted globals KV, and 13-word mnemonic.
     let Ok((mut reopened, mut reopened_events)) = LiveClient::spawn(&config, &db_key, None) else {
         let _ = std::fs::remove_dir_all(&tmp_root);
         panic!("LiveClient::spawn reopen without seed failed");
     };
     let mut reopened_id = String::new();
+    let mut reopened_theme = String::new();
     let reopen_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while tokio::time::Instant::now() < reopen_deadline {
         let Ok(Some(ev)) =
@@ -209,12 +222,14 @@ async fn helper_frame_round_trip_on_disposable_store() {
         else {
             break;
         };
-        if let HelperEvent::Ready { session_id, .. } = ev {
+        if let HelperEvent::Ready { session_id, ui, .. } = ev {
             reopened_id = session_id;
+            reopened_theme = ui.get("theme").cloned().unwrap_or_default();
             break;
         }
     }
     assert_eq!(reopened_id, expected_rust_id);
+    assert_eq!(reopened_theme, "muted");
 
     assert!(reopened
         .send_command(&HelperCommand::RevealMnemonic {

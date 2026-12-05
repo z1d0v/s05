@@ -13,7 +13,6 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::database::{DbError, EncryptedDb};
 use crate::keyring::{KeyringAttributes, KeyringBackend, KeyringError};
 use crate::owned::{erase_owned_store, is_foreign_session_path, verify_owned_store, EraseError};
 use crate::wrap::{unwrap_database_key, wrap_database_key, KdfParams, WrapError};
@@ -21,7 +20,7 @@ use crate::{FORMAT_VERSION, STORE_MARKER};
 
 pub const LOCK_FILE: &str = "store.lock";
 pub const CUSTODY_FILE: &str = "custody.json";
-pub const DB_FILE: &str = "db.sqlite";
+pub const CLIENT_DB_FILE: &str = "client.sqlite";
 pub const WRAP_FILE: &str = "wrap.bin";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,8 +77,6 @@ pub enum CustodyError {
     #[error(transparent)]
     Wrap(#[from] WrapError),
     #[error(transparent)]
-    Db(#[from] DbError),
-    #[error(transparent)]
     Erase(#[from] EraseError),
     #[error("Store I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -109,12 +106,12 @@ impl StoreLock {
     }
 }
 
-/// Unlocked store handle holding its `flock`, encrypted DB, metadata, and DEK.
+/// Unlocked store handle holding its `flock`, custody metadata, and independent
+/// 32-byte database encryption key for `libsession`'s `client.sqlite`.
 /// Implements redacted `Debug` so the raw DEK is never formatted.
 pub struct OpenStore {
     pub dir: PathBuf,
     pub meta: CustodyMeta,
-    pub db: EncryptedDb,
     pub dek: Zeroizing<[u8; 32]>,
     _lock: StoreLock,
 }
@@ -189,8 +186,9 @@ pub fn inspect_custody(dir: &Path) -> Result<Option<CustodyMeta>, CustodyError> 
     Ok(Some(meta))
 }
 
-/// Create a brand-new encrypted store in `dir` under `mode`.
-/// Acquires `StoreLock` first and validates/wraps keys before creating `db.sqlite`.
+/// Create a brand-new encrypted store custody directory in `dir` under `mode`.
+/// Acquires `StoreLock` first and validates/wraps the independent 32-byte DB key
+/// before writing custody files.
 pub fn create_store(
     dir: &Path,
     mode: CustodyMode,
@@ -199,7 +197,7 @@ pub fn create_store(
     kdf_params: KdfParams,
 ) -> Result<OpenStore, CustodyError> {
     let lock = StoreLock::acquire(dir)?;
-    if dir.join(CUSTODY_FILE).exists() || dir.join(DB_FILE).exists() {
+    if dir.join(CUSTODY_FILE).exists() || dir.join(CLIENT_DB_FILE).exists() {
         return Err(CustodyError::StoreExists);
     }
 
@@ -207,7 +205,6 @@ pub fn create_store(
     getrandom::fill(&mut *dek).map_err(|_| CustodyError::Wrap(WrapError::RandomFailed))?;
     let store_id = Uuid::new_v4().to_string();
 
-    // Validate/prepare key custody BEFORE creating db.sqlite so failures leave no orphan DB.
     let (protection, kdf_meta, keyring_meta, wrapped_blob) = match mode {
         CustodyMode::Passphrase => {
             let pass = passphrase
@@ -234,23 +231,11 @@ pub fn create_store(
         CustodyMode::Memory => ("memory".to_string(), None, None, None),
     };
 
-    let db = match EncryptedDb::open(&dir.join(DB_FILE), &dek)
-        .and_then(|db| db.write_format(FORMAT_VERSION).map(|()| db))
-    {
-        Ok(db) => db,
-        Err(err) => {
-            let _ = fs::remove_file(dir.join(DB_FILE));
+    if let Some(wrapped) = wrapped_blob {
+        if let Err(err) = write_private_file(&dir.join(WRAP_FILE), &wrapped) {
             if let Some(attrs) = &keyring_meta {
                 let _ = keyring.delete(attrs);
             }
-            return Err(CustodyError::Db(err));
-        }
-    };
-
-    if let Some(wrapped) = wrapped_blob {
-        if let Err(err) = write_private_file(&dir.join(WRAP_FILE), &wrapped) {
-            drop(db);
-            let _ = fs::remove_file(dir.join(DB_FILE));
             return Err(err);
         }
     }
@@ -272,7 +257,6 @@ pub fn create_store(
     Ok(OpenStore {
         dir: dir.to_path_buf(),
         meta,
-        db,
         dek,
         _lock: lock,
     })
@@ -305,28 +289,38 @@ pub fn open_store(
         }
     };
 
-    let db = EncryptedDb::open(&dir.join(DB_FILE), &dek)?;
-    db.check_format()?;
     Ok(OpenStore {
         dir: dir.to_path_buf(),
         meta,
-        db,
         dek,
         _lock: lock,
     })
 }
 
 impl OpenStore {
+    /// Whether `libsession`'s encrypted `client.sqlite` database has been initialized
+    /// with an account inside this store.
+    pub fn has_account(&self) -> bool {
+        self.dir.join(CLIENT_DB_FILE).is_file()
+    }
+
     pub fn lock(self) -> Result<(), CustodyError> {
         let dir = self.dir;
         let mode = self.meta.mode;
         let mut meta = self.meta;
-        drop(self.db);
         drop(self.dek);
         if mode == CustodyMode::Memory {
-            let _ = fs::remove_file(dir.join(DB_FILE));
-            let _ = fs::remove_file(dir.join("db.sqlite-wal"));
-            let _ = fs::remove_file(dir.join("db.sqlite-shm"));
+            for name in [
+                CLIENT_DB_FILE,
+                "client.sqlite-wal",
+                "client.sqlite-shm",
+                "db.sqlite",
+                "db.sqlite-wal",
+                "db.sqlite-shm",
+            ] {
+                let _ = fs::remove_file(dir.join(name));
+            }
+            let _ = fs::remove_dir_all(dir.join("client-net"));
             meta.closed = true;
             if let Ok(json) = serde_json::to_string_pretty(&meta) {
                 let _ = write_private_file(&dir.join(CUSTODY_FILE), format!("{json}\n").as_bytes());
@@ -339,7 +333,7 @@ impl OpenStore {
     /// 1. Verify store directory ownership BEFORE touching the keyring.
     /// 2. Validate keyring attributes against `meta.store_id` and delete keyring item.
     ///    If that fails, returns `Err((Some(self), err))` so the caller keeps the live store.
-    /// 3. Drop DB/DEK/lock and erase owned store children (marker deleted last).
+    /// 3. Drop DEK/lock and erase owned store children (marker deleted last).
     pub fn unlink(
         self,
         keyring: &dyn KeyringBackend,
@@ -362,7 +356,6 @@ impl OpenStore {
             }
         }
         let dir = self.dir.clone();
-        drop(self.db);
         drop(self.dek);
         drop(self._lock);
         if let Err(err) = erase_owned_store(&dir) {
@@ -393,7 +386,7 @@ mod tests {
     fn passphrase_create_lock_reopen_and_unlink() {
         let dir = temp_store("pass");
         let kr = MemoryKeyring::unavailable();
-        // Empty passphrase fails without leaving an orphan db.sqlite.
+        // Empty passphrase fails without leaving an orphan custody.json.
         assert!(matches!(
             create_store(
                 &dir,
@@ -404,7 +397,7 @@ mod tests {
             ),
             Err(CustodyError::PassphraseRequired)
         ));
-        assert!(!dir.join("db.sqlite").exists());
+        assert!(!dir.join("custody.json").exists());
 
         let store = create_store(
             &dir,
@@ -430,7 +423,7 @@ mod tests {
         if let Ok(store) = reopened {
             assert!(store.unlink(&kr).is_ok());
         }
-        assert!(!dir.join("db.sqlite").exists());
+        assert!(!dir.join("custody.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -442,7 +435,7 @@ mod tests {
             create_store(&dir, CustodyMode::Keyring, None, &locked, KdfParams::TEST),
             Err(CustodyError::Keyring(KeyringError::Locked))
         ));
-        assert!(!dir.join("db.sqlite").exists());
+        assert!(!dir.join("custody.json").exists());
 
         let unlocked = MemoryKeyring::unlocked();
         let store = create_store(&dir, CustodyMode::Keyring, None, &unlocked, KdfParams::TEST);
@@ -469,9 +462,10 @@ mod tests {
         let mem = create_store(&mem_dir, CustodyMode::Memory, None, &kr, KdfParams::TEST);
         assert!(mem.is_ok());
         if let Ok(store) = mem {
+            let _ = fs::write(mem_dir.join("client.sqlite"), b"ephemeral");
             assert!(store.lock().is_ok());
         }
-        assert!(!mem_dir.join("db.sqlite").exists());
+        assert!(!mem_dir.join("client.sqlite").exists());
         assert!(matches!(
             open_store(&mem_dir, None, &kr, true),
             Err(CustodyError::MemoryKeyLost)
