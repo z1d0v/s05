@@ -1007,3 +1007,73 @@ fn header_shows_online_https_and_retrieving_notice_when_syncing() {
         "retrieving notice should clear once catch-up completes:\n{settled}"
     );
 }
+
+#[test]
+fn side_list_distinguishes_open_chat_rail_from_moving_cursor() {
+    let mut st = chat_state(NetworkStatus::Online, true, false, Theme::Session);
+    if let Some(ws) = st.workspace_mut() {
+        let mut bob = Conversation::basic("05".to_string() + &"bb".repeat(32), "Bob".into(), false);
+        bob.last_activity_ms = 1_000;
+        let mut msg = ws.conversations[0].messages[0].clone();
+        msg.id = "b1".into();
+        msg.library_id = 20;
+        msg.sender_label = "Bob".into();
+        msg.text = "Sounds good".into();
+        msg.sent_at_ms = 1_000;
+        bob.messages.push(msg);
+        ws.conversations.push(bob);
+        ws.active_chat = Some(0);
+        ws.side_list_focused = true;
+        ws.list_cursor = 1; // Cursor on Bob while Ada is open on the right.
+    }
+
+    let cursor_away = draw_lines(&st, 100, 24);
+    let Some(ada_y) = cursor_away.iter().position(|l| l.contains("▎ Ada")) else {
+        panic!(
+            "open chat Ada must show left rail when cursor is elsewhere:\n{}",
+            cursor_away.join("\n")
+        );
+    };
+    assert!(
+        cursor_away[ada_y + 1].contains("▎ "),
+        "open chat preview row must continue left rail:\n{}",
+        cursor_away[ada_y + 1]
+    );
+    let Some(bob_y) = cursor_away.iter().position(|l| l.contains("> Bob")) else {
+        panic!("cursor row Bob must show > marker");
+    };
+    assert!(
+        !cursor_away[bob_y + 1].contains("▎ "),
+        "non-open cursor row must not show left rail:\n{}",
+        cursor_away[bob_y + 1]
+    );
+
+    // Move cursor back onto the open chat Ada: row 1 gets `>`, row 2 keeps `▎`.
+    if let Some(ws) = st.workspace_mut() {
+        ws.list_cursor = 0;
+    }
+    let cursor_on_open = draw_lines(&st, 100, 24);
+    let Some(ada_sel_y) = cursor_on_open.iter().position(|l| l.contains("> Ada")) else {
+        panic!("cursor on open chat must show > on row 1");
+    };
+    assert!(
+        cursor_on_open[ada_sel_y + 1].contains("▎ "),
+        "cursor on open chat must keep ▎ rail on row 2:\n{}",
+        cursor_on_open[ada_sel_y + 1]
+    );
+
+    // Focus the right chat pane with list_cursor still on Bob: Ada gets green `▎` on both rows, no stray `>`.
+    if let Some(ws) = st.workspace_mut() {
+        ws.list_cursor = 1;
+        ws.side_list_focused = false;
+    }
+    let chat_focused = draw_lines(&st, 100, 24);
+    let Some(ada_cf_y) = chat_focused.iter().position(|l| l.contains("▎ Ada")) else {
+        panic!("open chat Ada must show ▎ when chat pane is focused");
+    };
+    assert!(chat_focused[ada_cf_y + 1].contains("▎ "));
+    assert!(
+        !chat_focused.iter().any(|l| l.contains("> Bob")),
+        "unfocused side list must not show stray > cursor on another chat"
+    );
+}

@@ -239,6 +239,7 @@ fn render_side_list_pane(ws: &WorkspaceState, p: Palette, area: Rect, frame: &mu
             build_conversation_rows(
                 &filtered,
                 ws.list_cursor,
+                ws.active_conversation().map(|c| c.id.as_str()),
                 ws.side_list_focused(),
                 content_w,
                 parts[3].height as usize,
@@ -331,6 +332,7 @@ fn render_conversation_home(ws: &WorkspaceState, p: Palette, area: Rect, frame: 
             lines.extend(build_conversation_rows(
                 &filtered,
                 ws.list_cursor,
+                None,
                 true,
                 list_w,
                 row_budget,

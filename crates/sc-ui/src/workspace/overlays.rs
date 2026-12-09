@@ -18,13 +18,14 @@ use crate::theme::Palette;
 use crate::time::format_relative_stamp;
 
 /// Build viewport-windowed spacious conversation rows (3 rows per conversation):
-/// - Row 1: selection marker + bright contact name + optional muted tags + right-aligned dim date
-/// - Row 2: indented muted message preview text
+/// - Row 1: active/cursor/unread marker + contact name + optional muted tags + right-aligned date
+/// - Row 2: active left rail (`▎ `) or indent + muted message preview + optional unread badge
 /// - Row 3: blank spacer line
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_conversation_rows(
     conversations: &[(usize, &Conversation)],
     selected: usize,
+    active_chat_id: Option<&str>,
     focused: bool,
     width: usize,
     max_rows: usize,
@@ -33,26 +34,41 @@ pub(crate) fn build_conversation_rows(
     p: Palette,
 ) -> Vec<Line<'static>> {
     let slots = max_rows.saturating_add(1).div_ceil(3).max(1);
-    let range = window_range(conversations.len(), selected, slots);
+    let anchor = if focused {
+        selected
+    } else {
+        active_chat_id
+            .and_then(|id| conversations.iter().position(|(_, c)| c.id == id))
+            .unwrap_or(selected)
+    };
+    let range = window_range(conversations.len(), anchor, slots);
     let mut lines = Vec::with_capacity(range.len() * 3);
 
     for (pos, idx) in range.enumerate() {
         let (_, convo) = conversations[idx];
-        let is_sel = idx == selected;
+        let is_open = active_chat_id.is_some_and(|id| id == convo.id);
+        let is_cursor = focused && idx == selected;
         let has_bright_unread = convo.unread_count > 0 && !convo.muted;
-        let (marker, marker_style) = if is_sel {
-            (
-                "> ",
-                if focused {
-                    green_style(p).add_modifier(Modifier::BOLD)
-                } else {
-                    muted_style(p)
-                },
-            )
+        let (marker, marker_style) = if is_cursor {
+            ("> ", green_style(p).add_modifier(Modifier::BOLD))
+        } else if is_open {
+            ("▎ ", if focused { bg_style(p) } else { green_style(p) })
         } else if has_bright_unread {
             ("● ", green_style(p))
         } else {
             ("  ", muted_style(p))
+        };
+        let (row2_prefix, row2_prefix_style) = if is_open {
+            (
+                "▎ ",
+                if is_cursor || !focused {
+                    green_style(p)
+                } else {
+                    bg_style(p)
+                },
+            )
+        } else {
+            ("  ", bg_style(p))
         };
 
         let mut tags = String::new();
@@ -84,9 +100,9 @@ pub(crate) fn build_conversation_rows(
             width.saturating_sub(2)
         };
 
-        let name_style = if is_sel && focused {
+        let name_style = if is_cursor {
             green_style(p).add_modifier(Modifier::BOLD)
-        } else if is_sel || has_bright_unread {
+        } else if is_open || has_bright_unread {
             bg_style(p).add_modifier(Modifier::BOLD)
         } else {
             bg_style(p)
@@ -136,7 +152,7 @@ pub(crate) fn build_conversation_rows(
                 fit_width(&preview, preview_budget)
             };
             let mut row2 = vec![
-                Span::styled("  ", bg_style(p)),
+                Span::styled(row2_prefix, row2_prefix_style),
                 Span::styled(preview_text.clone(), muted_style(p)),
             ];
             if let Some(b) = badge {
