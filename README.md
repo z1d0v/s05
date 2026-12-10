@@ -127,6 +127,8 @@ s05 listen --once
 See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
 `listen`, `whoami`, `devices`, `profile`, `create`, `link`), `--unread`,
 `--file`, `--password-stdin`, `--password-file`, and full JSON schemas.
+An Agent Skill definition is also included at
+[skills/s05/SKILL.md](skills/s05/SKILL.md) (symlink into `~/.agents/skills/s05`).
 
 ## Documentation
 
