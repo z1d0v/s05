@@ -120,13 +120,14 @@ s05 send --chat "$PEER" --text "Deploy finished."
 s05 read --chat "$PEER" --limit 20
 s05 read --chat "$PEER" --unread
 
-# Stream incoming messages in real time as NDJSON (stop after one message)
+# Stream incoming messages and peer reactions in real time as NDJSON
 s05 listen --once
 ```
 
 See [docs/CLI.md](docs/CLI.md) for all commands (`list`, `read`, `send`,
-`listen`, `whoami`, `devices`, `profile`, `create`, `link`), `--unread`,
-`--file`, `--password-stdin`, `--password-file`, and full JSON schemas.
+`react`, `download`, `listen`, `whoami`, `devices`, `profile`, `create`,
+`link`), `--unread`, `--file`, `--password-stdin`, `--password-file`, and full
+JSON schemas.
 An Agent Skill definition is also included at
 [skills/s05/SKILL.md](skills/s05/SKILL.md) (symlink into `~/.agents/skills/s05`).
 

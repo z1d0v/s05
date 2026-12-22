@@ -27,7 +27,7 @@ use sc_ui::graphics::{detect_graphics_protocol, GraphicsProtocol};
 use sc_ui::render::render;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::cli_listen::stream_control_listener;
+use crate::cli_listen::{stream_control_listener, ListenEvent};
 use crate::contact_retry::ContactRetrySupervisor;
 use crate::control::{
     dispatch_live_control, expire_pending_control, fail_all_pending, read_request,
@@ -132,7 +132,7 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
     };
     let (ctrl_tx, mut ctrl_rx) =
         mpsc::channel::<(ControlRequest, oneshot::Sender<ControlResponse>)>(32);
-    let (incoming_tx, _) = tokio::sync::broadcast::channel::<sc_client::protocol::WireMessage>(128);
+    let (incoming_tx, _) = tokio::sync::broadcast::channel::<ListenEvent>(128);
     let mut pending_control: HashMap<String, PendingControl> = HashMap::new();
     let mut contact_retries = ContactRetrySupervisor::new();
     let mut media = MediaRuntime::new();
@@ -221,8 +221,20 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                                }
                                if let HelperEvent::Incoming(ref msg) = ev {
                                    if !msg.history {
-                                       let _ = incoming_tx.send(msg.clone());
+                                       let _ = incoming_tx.send(ListenEvent::Message(Box::new(msg.clone())));
                                    }
+                               }
+                               if let HelperEvent::Reactions {
+                                   ref chat,
+                                   library_id,
+                                   ref reactions,
+                               } = ev
+                               {
+                                   let _ = incoming_tx.send(ListenEvent::Reaction {
+                                       chat: chat.clone(),
+                                       library_id,
+                                       reactions: reactions.clone(),
+                                   });
                                }
                                media.on_helper_event(&mut runner, &mut state, &ev).await;
                                if let HelperEvent::Ready {
@@ -459,12 +471,16 @@ async fn run_tui_async(decision: &CliDecision) -> i32 {
                        if let Ok(mut stream) = accepted {
                            let tx = ctrl_tx.clone();
                            let rx = incoming_tx.subscribe();
+                           let self_id = state
+                               .account()
+                               .map(|a| a.session_id.clone())
+                               .unwrap_or_default();
                            tokio::spawn(async move {
                                let Ok(req) = read_request(&mut stream).await else {
                                    return;
                                };
                                if let ControlRequest::Listen { chat } = req {
-                                   stream_control_listener(stream, chat, rx).await;
+                                   stream_control_listener(stream, chat, self_id, rx).await;
                                    return;
                                }
                                let (reply_tx, reply_rx) = oneshot::channel();

@@ -29,6 +29,8 @@ Commands (headless JSON; default to ~/.local/share/s05/store unless --store is g
   list      List conversations with unread counts and latest previews
   read      Read messages in a conversation (default: latest 50)
   send      Send a message or file (--file) to an Account ID, ONS name, or "Note to Self"
+  react     Add or remove an emoji reaction on a message (--chat --message --emoji)
+  download  Download an attachment (--message ID --out PATH) from a received message
   listen    Stream incoming messages as newline-delimited JSON (NDJSON)
   whoami    Show the active Account ID, display name, and custody mode
   devices   List Protocol v2 linked devices for the active account
@@ -60,6 +62,8 @@ pub fn command_help(command: &str) -> Option<String> {
         "list" => LIST_HELP,
         "read" => READ_HELP,
         "send" => SEND_HELP,
+        "react" => REACT_HELP,
+        "download" => DOWNLOAD_HELP,
         "listen" => LISTEN_HELP,
         "whoami" => WHOAMI_HELP,
         "devices" => DEVICES_HELP,
@@ -70,6 +74,71 @@ pub fn command_help(command: &str) -> Option<String> {
     };
     Some(text.to_string())
 }
+
+pub const REACT_HELP: &str = r#"s05 react
+
+Add or remove an emoji reaction on a message. Reuses a running TUI or
+standalone `s05 listen` via control.sock when available.
+
+Usage
+  s05 [--store /absolute/path] react --chat TARGET --message ID --emoji EMOJI [--remove] [OPTIONS]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
+  --chat TARGET          Account ID (05...), Session Username (ONS), or "Note to Self" (required)
+  --message ID           Message libraryId (from `read` or `listen`) (required)
+  --emoji EMOJI          Emoji to add or remove (required)
+  --remove               Remove your reaction instead of adding it
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "chat": "05...",
+    "messageId": 107,
+    "emoji": "🙌",
+    "remove": false,
+    "error": null
+  }
+
+Exit Codes
+  0  Reaction sent
+  1  Missing/locked store, unknown chat/message, or failed command
+  2  Invalid arguments
+"#;
+
+pub const DOWNLOAD_HELP: &str = r#"s05 download
+
+Download and decrypt an attachment (voice note, image, or file) from a message
+to a local path. Reuses a running TUI or standalone `s05 listen` via
+control.sock when available.
+
+Usage
+  s05 [--store /absolute/path] download --message ID [--index N] --out PATH [OPTIONS]
+
+Options
+  --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
+  --message ID           Message libraryId (from `read` or `listen`) (required)
+  --index N              0-based attachment index within the message (default: 0)
+  --out PATH             Destination file path (parent directory created if needed) (required)
+  --password-stdin       Read the store password from stdin (passphrase stores)
+  --password-file PATH   Read the store password from the first line of PATH
+
+Output (JSON)
+  {
+    "ok": true,
+    "messageId": 73,
+    "index": 0,
+    "path": "/abs/path/to/voice.mp4",
+    "error": null
+  }
+
+Exit Codes
+  0  Attachment downloaded
+  1  Missing/locked store, unknown attachment, or download failed
+  2  Invalid arguments
+"#;
 
 pub const LIST_HELP: &str = r#"s05 list
 
@@ -199,23 +268,25 @@ Exit Codes
 
 pub const LISTEN_HELP: &str = r#"s05 listen
 
-Stream incoming messages in real time as newline-delimited JSON (NDJSON),
-one JSON object per line on stdout. Attaches to a running TUI via control.sock
-when available, or connects headlessly when the TUI is closed.
+Stream incoming messages and peer emoji reactions in real time as
+newline-delimited JSON (NDJSON), one JSON object per line on stdout. Attaches
+to a running TUI or standalone `s05 listen` via control.sock when available, or
+connects headlessly and exposes control.sock itself.
 
 Usage
   s05 [--store /absolute/path] listen [OPTIONS]
 
 Options
   --store PATH           Absolute path to the store directory (default: ~/.local/share/s05/store)
-  --chat TARGET          Only emit messages from this Account ID, Session Username (ONS), or "Note to Self"
-  --once                 Exit 0 immediately after emitting one incoming message
-  --timeout SECS         Stop after SECS seconds if no message arrives (exit 0)
+  --chat TARGET          Only emit events from this Account ID, Session Username (ONS), or "Note to Self"
+  --once                 Exit 0 immediately after emitting one incoming event
+  --timeout SECS         Stop after SECS seconds if no event arrives (exit 0)
   --password-stdin       Read the store password from stdin (passphrase stores)
   --password-file PATH   Read the store password from the first line of PATH
 
 Output (NDJSON, one object per line)
-  {"ok":true,"chat":"05...","libraryId":44,"hash":"...","from":"05...","name":"Ada","text":"Ping","sentAt":1730000000000,"request":false,"files":[]}
+  {"ok":true,"event":"message","chat":"05...","libraryId":44,"hash":"...","from":"05...","name":"Ada","text":"Ping","sentAt":1730000000000,"request":false,"files":[]}
+  {"ok":true,"event":"reaction","chat":"05...","libraryId":44,"from":"05...","emoji":"🙌","sentAt":1730000001000,"reactions":[...]}
 
 Exit Codes
   0  Stopped cleanly (--once satisfied, --timeout reached, or interrupted)

@@ -38,13 +38,17 @@ length-prefixed JSON object frames over stdin/stdout:
 `reveal_mnemonic`,
 `react`, `devices`, `lookup`, `resolve_ons`, `image`, `photo`, `save`, `shutdown`.
 
-### Live TUI Control Socket (`control.sock`)
+### Live Control Socket (`control.sock`)
 
-While the interactive TUI holds `store.lock`, it binds `store_dir/control.sock`
-with mode `0600` (rejecting symlinks on bind/connect, verifying peer effective
-UID via `SO_PEERCRED`, and bounding lines to 64 KiB) so scriptable CLI commands
-(`list`, `read`, `send`, `listen`, `whoami`) share the live `s05-client`
-session with identical JSON schemas and recipient-swarm delivery proofs.
+While the interactive TUI or a standalone `s05 listen` process holds
+`store.lock`, it binds `store_dir/control.sock` with mode `0600` (rejecting
+symlinks on bind/connect, verifying peer effective UID via `SO_PEERCRED`, and
+bounding lines to 64 KiB) so concurrent CLI commands (`list`, `read`, `send`,
+`react`, `download`, `listen`, `whoami`, `devices`, `profile`) share the live
+`s05-client` session with identical JSON schemas, recipient-swarm delivery
+proofs, and zero `store.lock` contention. Standalone `s05 listen` drops
+`control.sock` and drains in-flight control requests cleanly before exiting on
+`--once` or `--timeout`.
 
 ### LiveClient Guarantees
 

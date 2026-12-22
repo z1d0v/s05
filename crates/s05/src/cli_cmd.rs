@@ -13,8 +13,6 @@ use std::time::Duration;
 use sc_cli::CliDecision;
 use sc_client::live::{LiveClient, LiveClientConfig};
 use sc_client::protocol::{HelperCommand, HelperEvent, PROTOCOL_VERSION};
-use sc_core::send_state::{classify_send_outcome, SendProofInput};
-use sc_core::workspace::SendStatus;
 use serde_json::json;
 use tokio::time::Instant;
 
@@ -27,6 +25,9 @@ use crate::cli_account::{
 };
 use crate::cli_extras::{run_devices_standalone, run_profile_cmd, validate_send_file};
 use crate::cli_listen::{run_listen, wait_for_network_sync};
+use crate::cli_media::{
+    run_download_standalone, run_react_standalone, run_send_standalone, validate_download_dest,
+};
 use crate::control::{err_response, try_send_control, ControlRequest, ControlResponse};
 use crate::effects::resolve_store_dir;
 use crate::helper_bridge::resolve_helper_binary;
@@ -108,6 +109,45 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
                 file,
             }
         }
+        "download" => {
+            let Some(message_id) = decision.message_id else {
+                eprintln!("download needs --message and --out");
+                return 2;
+            };
+            let dest = match validate_download_dest(&decision.out) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("{err}");
+                    return 2;
+                }
+            };
+            ControlRequest::Download {
+                message_id,
+                index: decision.attachment_index,
+                dest,
+            }
+        }
+        "react" => {
+            if let Err(err) = parse_chat_target(&decision.chat) {
+                eprintln!("{err}");
+                return 2;
+            }
+            let Some(message_id) = decision.message_id else {
+                eprintln!("react needs --chat, --message, and --emoji");
+                return 2;
+            };
+            let emoji = decision.emoji.trim().to_string();
+            if emoji.is_empty() {
+                eprintln!("react needs --chat, --message, and --emoji");
+                return 2;
+            }
+            ControlRequest::React {
+                chat: decision.chat.trim().to_string(),
+                message_id,
+                emoji,
+                remove: decision.remove_reaction,
+            }
+        }
         other => {
             eprintln!("Unknown command: {other}");
             return 2;
@@ -120,7 +160,10 @@ async fn run_command_async(decision: &CliDecision) -> i32 {
     }
 
     // If `--chat` is an ONS username or "Note to Self", try resolving via a running TUI first.
-    if let ControlRequest::Read { chat, .. } | ControlRequest::Send { chat, .. } = &mut req {
+    if let ControlRequest::Read { chat, .. }
+    | ControlRequest::Send { chat, .. }
+    | ControlRequest::React { chat, .. } = &mut req
+    {
         if !is_valid_session_id(chat) {
             match resolve_via_control(&store_dir, chat).await {
                 Ok(Some(resolved)) => *chat = resolved,
@@ -385,90 +428,29 @@ async fn run_helper_request(
             }
         }
         ControlRequest::Send { chat, text, file } => {
-            let chat = match resolve_standalone_chat(client, events, self_session_id, &chat).await {
-                Ok(id) => id,
-                Err(err) => return err_response(err),
-            };
-            let cmd_id = format!("cli-send-{}", std::process::id());
-            if let Err(err) = client
-                .send_command(&HelperCommand::Send {
-                    id: cmd_id.clone(),
-                    to: chat.clone(),
-                    text,
-                    path: file,
-                    voice: false,
-                    reply_to: None,
-                })
-                .await
-            {
-                return err_response(err.to_string());
-            }
-            let deadline = Instant::now() + Duration::from_secs(92);
-            loop {
-                match tokio::time::timeout_at(deadline, events.recv()).await {
-                    Ok(Some(HelperEvent::Send(ev))) if ev.id == cmd_id => {
-                        if ev.phase.as_deref() == Some("stored") {
-                            continue;
-                        }
-                        let status = classify_send_outcome(&SendProofInput {
-                            accepted: ev.accepted,
-                            stored: ev.stored,
-                            unknown: ev.unknown,
-                            state: &ev.state,
-                            error: ev.error.as_deref(),
-                        });
-                        let ok = status == SendStatus::Sent;
-                        let state_str = match status {
-                            SendStatus::Sent => "sent",
-                            SendStatus::Read => "read",
-                            SendStatus::Failed => "failed",
-                            SendStatus::Unknown => "unknown",
-                            SendStatus::Pending => "pending",
-                            SendStatus::Sending => "sending",
-                        };
-                        return ControlResponse {
-                            exit_code: if ok { 0 } else { 1 },
-                            payload: json!({
-                                "ok": ok,
-                                "chat": chat,
-                                "state": state_str,
-                                "unknown": status == SendStatus::Unknown,
-                                "libraryId": ev.library_id,
-                                "hash": ev.hash,
-                                "sentAt": ev.sent_at,
-                                "error": ev.error,
-                            }),
-                            error: ev.error,
-                        };
-                    }
-                    Ok(Some(HelperEvent::Closed { reason })) => {
-                        return ControlResponse {
-                            exit_code: 1,
-                            payload: json!({
-                                "ok": false,
-                                "chat": chat,
-                                "state": "unknown",
-                                "unknown": true,
-                                "error": reason,
-                            }),
-                            error: Some("Helper exited before confirming delivery.".to_string()),
-                        };
-                    }
-                    Ok(Some(_)) => {}
-                    Ok(None) | Err(_) => {
-                        return ControlResponse {
-                            exit_code: 1,
-                            payload: json!({
-                                "ok": false,
-                                "chat": chat,
-                                "state": "unknown",
-                                "unknown": true,
-                            }),
-                            error: Some("Delivery could not be confirmed.".to_string()),
-                        };
-                    }
-                }
-            }
+            run_send_standalone(client, events, self_session_id, chat, text, file).await
+        }
+        ControlRequest::Download {
+            message_id,
+            index,
+            dest,
+        } => run_download_standalone(client, events, message_id, index, dest).await,
+        ControlRequest::React {
+            chat,
+            message_id,
+            emoji,
+            remove,
+        } => {
+            run_react_standalone(
+                client,
+                events,
+                self_session_id,
+                chat,
+                message_id,
+                emoji,
+                remove,
+            )
+            .await
         }
         ControlRequest::Devices => run_devices_standalone(client, events).await,
         ControlRequest::Whoami

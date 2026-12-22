@@ -1,88 +1,34 @@
-//! Real-time incoming message stream (`s05 --store /abs/path listen`)
-//! and TUI-side broadcast streamer for `control.sock`.
+//! Real-time incoming message & reaction stream (`s05 --store /abs/path listen`)
+//! and headless `control.sock` server.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use sc_cli::CliDecision;
 use sc_client::live::{LiveClient, LiveClientConfig};
-use sc_client::protocol::{HelperEvent, WireMessage, PROTOCOL_VERSION};
-use serde_json::{json, Value};
+use sc_client::protocol::{HelperEvent, PROTOCOL_VERSION};
+use sc_store::custody::CustodyMode;
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 
 use crate::chat_target::{parse_chat_target, resolve_standalone_chat, resolve_via_control};
 use crate::cli_account::{is_valid_session_id, open_cli_store, validate_store_dir};
-use crate::control::{try_connect_control, ControlRequest};
+use crate::control::{
+    err_response, expire_pending_control, fail_all_pending, prepare_control_request, read_request,
+    resolve_pending_control, try_connect_control, write_response, ControlAccountInfo,
+    ControlRequest, ControlResponse, ControlServer, PendingControl,
+};
 use crate::helper_bridge::resolve_helper_binary;
-
-fn wall_epoch_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
-        .unwrap_or(0)
-}
-
-fn wire_chat_id(msg: &WireMessage) -> &str {
-    if !msg.chat.is_empty() {
-        msg.chat.as_str()
-    } else {
-        msg.from.as_str()
-    }
-}
-
-/// Format one live incoming wire message as a compact JSON object for `listen`.
-pub fn format_incoming_json(msg: &WireMessage) -> Value {
-    json!({
-        "ok": true,
-        "chat": wire_chat_id(msg),
-        "libraryId": msg.library_id,
-        "hash": msg.hash,
-        "from": msg.from,
-        "name": msg.name,
-        "text": msg.text,
-        "sentAt": msg.sent_at,
-        "mine": msg.mine,
-        "request": msg.request,
-        "files": msg.files,
-        "reply": msg.reply,
-    })
-}
-
-/// Stream incoming broadcast messages as NDJSON lines over an accepted `control.sock` stream.
-pub async fn stream_control_listener(
-    mut stream: UnixStream,
-    chat_filter: Option<String>,
-    mut rx: broadcast::Receiver<WireMessage>,
-) {
-    loop {
-        match rx.recv().await {
-            Ok(msg) => {
-                if msg.history || msg.mine {
-                    continue;
-                }
-                if let Some(ref wanted) = chat_filter {
-                    if wire_chat_id(&msg) != wanted.as_str() {
-                        continue;
-                    }
-                }
-                let val = format_incoming_json(&msg);
-                let Ok(mut bytes) = serde_json::to_vec(&val) else {
-                    continue;
-                };
-                bytes.push(b'\n');
-                if stream.write_all(&bytes).await.is_err() || stream.flush().await.is_err() {
-                    break;
-                }
-            }
-            Err(broadcast::error::RecvError::Lagged(_)) => continue,
-            Err(broadcast::error::RecvError::Closed) => break,
-        }
-    }
-}
+use crate::listen_events::{
+    accept_control, collect_fresh_reactions, drain_pending_control, finish_headless_read,
+    format_incoming_json, wall_epoch_ms, wire_chat_id,
+};
+pub use crate::listen_events::{stream_control_listener, wait_for_network_sync, ListenEvent};
 
 async fn wait_deadline(deadline: Option<Instant>) {
     match deadline {
@@ -253,7 +199,7 @@ async fn listen_standalone(
         }
     };
 
-    let self_session_id;
+    let (self_session_id, mut display_name, read_receipts);
 
     let ready_limit = Instant::now() + Duration::from_secs(15);
     let ready_deadline = deadline.map_or(ready_limit, |d| d.min(ready_limit));
@@ -276,7 +222,10 @@ async fn listen_standalone(
             }
             maybe_ev = events.recv() => match maybe_ev {
                 Some(HelperEvent::Ready {
-                    proto, session_id, ..
+                    proto,
+                    session_id,
+                    display_name: ready_name,
+                    ui,
                 }) => {
                     if proto != PROTOCOL_VERSION {
                         eprintln!(
@@ -287,6 +236,8 @@ async fn listen_standalone(
                         return 1;
                     }
                     self_session_id = session_id;
+                    display_name = ready_name;
+                    read_receipts = ui.get("read_receipts").is_none_or(|v| v != "false");
                     break;
                 }
                 Some(HelperEvent::Closed { reason }) => {
@@ -322,39 +273,193 @@ async fn listen_standalone(
         None => None,
     };
 
+    // Expose `control.sock` while we hold `store.lock` so concurrent `s05 send|list|read|listen`
+    // calls share this warm `s05-client` without lock contention or cold QUIC reconnects.
+    let control_server = ControlServer::bind(store_dir).ok();
+    let (ctrl_tx, mut ctrl_rx) =
+        mpsc::channel::<(ControlRequest, oneshot::Sender<ControlResponse>)>(32);
+    let (incoming_tx, _) = broadcast::channel::<ListenEvent>(128);
+    let mut pending_control: HashMap<String, PendingControl> = HashMap::new();
+    let mut seen_reactions: HashSet<(i64, String, String, i64)> = HashSet::new();
+    let mut cmd_seq: u64 = 0;
+    let mut has_photo = false;
+    let mut swarm_reached = false;
+    let mode_str = match store.meta.mode {
+        CustodyMode::Keyring => "keyring",
+        CustodyMode::Passphrase => "passphrase",
+        CustodyMode::Memory => "memory",
+    };
+    let mut expiry_tick = tokio::time::interval(Duration::from_secs(1));
+    expiry_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut interrupted = false;
+
     loop {
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => break,
+            _ = tokio::signal::ctrl_c() => {
+                interrupted = true;
+                break;
+            }
             _ = wait_deadline(deadline) => break,
+            _ = expiry_tick.tick() => {
+                expire_pending_control(&mut pending_control);
+            }
+            accepted = accept_control(&control_server) => {
+                if let Ok(mut stream) = accepted {
+                    let tx = ctrl_tx.clone();
+                    let rx = incoming_tx.subscribe();
+                    let self_id = self_session_id.clone();
+                    tokio::spawn(async move {
+                        let Ok(req) = read_request(&mut stream).await else {
+                            return;
+                        };
+                        if let ControlRequest::Listen { chat } = req {
+                            stream_control_listener(stream, chat, self_id, rx).await;
+                            return;
+                        }
+                        let (reply_tx, reply_rx) = oneshot::channel();
+                        if tx.send((req, reply_tx)).await.is_err() {
+                            return;
+                        }
+                        if let Ok(resp) = reply_rx.await {
+                            let _ = write_response(&mut stream, &resp).await;
+                        }
+                    });
+                }
+            }
+            Some((req, reply)) = ctrl_rx.recv() => {
+                let account = ControlAccountInfo {
+                    session_id: &self_session_id,
+                    display_name: &display_name,
+                    has_photo,
+                    mode: mode_str,
+                    store_dir,
+                };
+                if let Some(prepared) = prepare_control_request(
+                    Some(account),
+                    |prefix| {
+                        cmd_seq = cmd_seq.wrapping_add(1);
+                        format!("{prefix}-{cmd_seq}")
+                    },
+                    req,
+                    reply,
+                ) {
+                    if let Err(err) = client.send_command(&prepared.cmd).await {
+                        let _ = prepared.pending.reply.send(err_response(err.to_string()));
+                    } else {
+                        pending_control.insert(prepared.cmd_id, prepared.pending);
+                    }
+                }
+            }
             maybe_ev = events.recv() => match maybe_ev {
-                Some(HelperEvent::Incoming(msg)) => {
-                    if msg.history || msg.mine {
-                        continue;
+                Some(ev) => {
+                    if let Some((read_chat, receipt_ts)) =
+                        resolve_pending_control(&mut pending_control, &ev)
+                    {
+                        finish_headless_read(
+                            &mut client,
+                            &mut cmd_seq,
+                            &self_session_id,
+                            read_receipts && swarm_reached,
+                            read_chat,
+                            receipt_ts,
+                        )
+                        .await;
                     }
-                    if msg.sent_at > 0 && msg.sent_at < started_ms {
-                        continue;
-                    }
-                    if let Some(ref wanted) = chat_filter {
-                        if wire_chat_id(&msg) != wanted.as_str() {
-                            continue;
+                    match ev {
+                        HelperEvent::Swarm { reached, .. } => {
+                            swarm_reached = reached;
                         }
-                    }
-                    let val = format_incoming_json(&msg);
-                    if let Ok(line) = serde_json::to_string(&val) {
-                        if !write_ndjson_line(&line) {
+                        HelperEvent::Profile {
+                            name,
+                            has_photo: photo,
+                            ok,
+                            ..
+                        } => {
+                            if ok.unwrap_or(true) {
+                                if !name.is_empty() {
+                                    display_name = name;
+                                }
+                                if let Some(hp) = photo {
+                                    has_photo = hp;
+                                }
+                            }
+                        }
+                        HelperEvent::PhotoSet {
+                            ok: true,
+                            has_photo: photo,
+                            ..
+                        } => {
+                            has_photo = photo;
+                        }
+                        HelperEvent::Incoming(msg) => {
+                            if !msg.history {
+                                let _ = incoming_tx.send(ListenEvent::Message(Box::new(msg.clone())));
+                            }
+                            if msg.history || msg.mine {
+                                continue;
+                            }
+                            if msg.sent_at > 0 && msg.sent_at < started_ms {
+                                continue;
+                            }
+                            if let Some(ref wanted) = chat_filter {
+                                if wire_chat_id(&msg) != wanted.as_str() {
+                                    continue;
+                                }
+                            }
+                            let val = format_incoming_json(&msg);
+                            if let Ok(line) = serde_json::to_string(&val) {
+                                if !write_ndjson_line(&line) {
+                                    break;
+                                }
+                                if once {
+                                    break;
+                                }
+                            }
+                        }
+                        HelperEvent::Reactions {
+                            chat,
+                            library_id,
+                            reactions,
+                        } => {
+                            let _ = incoming_tx.send(ListenEvent::Reaction {
+                                chat: chat.clone(),
+                                library_id,
+                                reactions: reactions.clone(),
+                            });
+                            if let Some(ref wanted) = chat_filter {
+                                if chat != wanted.as_str() {
+                                    continue;
+                                }
+                            }
+                            let fresh = collect_fresh_reactions(
+                                &mut seen_reactions,
+                                &self_session_id,
+                                started_ms,
+                                &chat,
+                                library_id,
+                                &reactions,
+                            );
+                            let mut stop_now = false;
+                            for val in fresh {
+                                if let Ok(line) = serde_json::to_string(&val) {
+                                    if !write_ndjson_line(&line) || once {
+                                        stop_now = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if stop_now {
+                                break;
+                            }
+                        }
+                        HelperEvent::Closed { reason } => {
+                            eprintln!("{reason}");
+                            exit_code = 1;
                             break;
                         }
-                        if once {
-                            break;
-                        }
+                        _ => {}
                     }
                 }
-                Some(HelperEvent::Closed { reason }) => {
-                    eprintln!("{reason}");
-                    exit_code = 1;
-                    break;
-                }
-                Some(_) => {}
                 None => {
                     eprintln!("s05-client closed unexpectedly.");
                     exit_code = 1;
@@ -364,57 +469,24 @@ async fn listen_standalone(
         }
     }
 
+    // Stop accepting new control connections before draining any in-flight CLI request
+    // (for example, an in-flight `s05 send` when `--once` or `--timeout` fires).
+    drop(control_server);
+    if exit_code == 0 && !interrupted && !pending_control.is_empty() {
+        drain_pending_control(
+            &mut client,
+            &mut events,
+            &mut pending_control,
+            &mut cmd_seq,
+            &self_session_id,
+            read_receipts && swarm_reached,
+            &mut expiry_tick,
+        )
+        .await;
+    }
+
+    fail_all_pending(&mut pending_control, "s05 listen is shutting down.");
     let _ = client.shutdown().await;
     let _ = store.lock();
     exit_code
-}
-
-const SWARM_SYNC_WAIT: Duration = Duration::from_secs(8);
-const SYNC_SETTLE_INITIAL: Duration = Duration::from_millis(1200);
-const SYNC_SETTLE_EXTEND: Duration = Duration::from_millis(600);
-const SYNC_SETTLE_MAX: Duration = Duration::from_secs(3);
-
-/// Wait for standalone `s05-client` to reach its swarm and settle incoming
-/// messages into `client.sqlite` before `list` or `read` queries the DB.
-pub async fn wait_for_network_sync(events: &mut tokio::sync::mpsc::Receiver<HelperEvent>) -> bool {
-    use std::io::IsTerminal;
-    let show_status = io::stderr().is_terminal();
-    if show_status {
-        eprint!("Syncing...");
-        let _ = io::stderr().flush();
-    }
-
-    let swarm_deadline = Instant::now() + SWARM_SYNC_WAIT;
-    let mut reached = false;
-    loop {
-        match tokio::time::timeout_at(swarm_deadline, events.recv()).await {
-            Ok(Some(HelperEvent::Swarm { reached: true, .. })) => {
-                reached = true;
-                break;
-            }
-            Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
-            Ok(Some(_)) => {}
-        }
-    }
-
-    if reached {
-        let now = Instant::now();
-        let max_end = now + SYNC_SETTLE_MAX;
-        let mut settle_end = (now + SYNC_SETTLE_INITIAL).min(max_end);
-        loop {
-            match tokio::time::timeout_at(settle_end, events.recv()).await {
-                Ok(Some(HelperEvent::Incoming(_) | HelperEvent::Convo { .. })) => {
-                    settle_end = (Instant::now() + SYNC_SETTLE_EXTEND).min(max_end);
-                }
-                Ok(Some(HelperEvent::Closed { .. })) | Ok(None) | Err(_) => break,
-                Ok(Some(_)) => {}
-            }
-        }
-    }
-
-    if show_status {
-        eprint!("\r\x1b[2K");
-        let _ = io::stderr().flush();
-    }
-    reached
 }

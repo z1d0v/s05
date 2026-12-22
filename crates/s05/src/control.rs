@@ -46,6 +46,19 @@ pub enum ControlRequest {
         #[serde(default)]
         file: Option<String>,
     },
+    Download {
+        message_id: i64,
+        #[serde(default)]
+        index: usize,
+        dest: String,
+    },
+    React {
+        chat: String,
+        message_id: i64,
+        emoji: String,
+        #[serde(default)]
+        remove: bool,
+    },
     Whoami,
     Devices,
     ProfileInfo,
@@ -252,8 +265,10 @@ pub async fn try_send_control(
 }
 
 pub use crate::control_dispatch::{
-    dispatch_live_control, expire_pending_control, fail_all_pending, resolve_pending_control,
-    PendingControl,
+    dispatch_live_control, prepare_control_request, ControlAccountInfo, PendingControl,
+};
+pub use crate::control_resolve::{
+    expire_pending_control, fail_all_pending, resolve_pending_control,
 };
 
 #[cfg(test)]
@@ -380,6 +395,82 @@ mod tests {
                 }),
             );
             assert!(pending.is_empty());
+        });
+    }
+
+    #[test]
+    fn prepare_control_request_handles_whoami_profile_and_async_commands() {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            panic!("tokio runtime");
+        };
+        rt.block_on(async {
+            let store_dir = std::path::Path::new("/tmp/s05-agent-test");
+            let acct = super::ControlAccountInfo {
+                session_id: "057db1ab0274706f3349fd154a918085243b54a63f2b6618795bfb68d96d958d6b",
+                display_name: "agent-s05",
+                has_photo: true,
+                mode: "keyring",
+                store_dir,
+            };
+
+            let (tx, rx) = oneshot::channel();
+            assert!(super::prepare_control_request(
+                Some(acct),
+                |p| format!("{p}-1"),
+                ControlRequest::Whoami,
+                tx,
+            )
+            .is_none());
+            let Ok(resp) = rx.await else {
+                panic!("whoami response");
+            };
+            assert_eq!(resp.exit_code, 0);
+            assert_eq!(resp.payload["displayName"], "agent-s05");
+            assert_eq!(resp.payload["mode"], "keyring");
+            assert_eq!(resp.payload["store"], "/tmp/s05-agent-test");
+
+            let acct2 = super::ControlAccountInfo {
+                session_id: "057db1ab0274706f3349fd154a918085243b54a63f2b6618795bfb68d96d958d6b",
+                display_name: "agent-s05",
+                has_photo: true,
+                mode: "keyring",
+                store_dir,
+            };
+            let (tx2, rx2) = oneshot::channel();
+            assert!(super::prepare_control_request(
+                Some(acct2),
+                |p| format!("{p}-2"),
+                ControlRequest::ProfileInfo,
+                tx2,
+            )
+            .is_none());
+            let Ok(resp2) = rx2.await else {
+                panic!("profile response");
+            };
+            assert_eq!(resp2.exit_code, 0);
+            assert_eq!(resp2.payload["hasPhoto"], true);
+
+            let (tx3, _rx3) = oneshot::channel();
+            let Some(prepared) = super::prepare_control_request(
+                None,
+                |p| format!("{p}-3"),
+                ControlRequest::Send {
+                    chat: format!("05{}", "bb".repeat(32)),
+                    text: "ping".to_string(),
+                    file: None,
+                },
+                tx3,
+            ) else {
+                panic!("expected prepared send command");
+            };
+            assert_eq!(prepared.cmd_id, "ctrl-send-3");
+            assert!(matches!(
+                prepared.pending.kind,
+                PendingControlKind::Send { .. }
+            ));
         });
     }
 }

@@ -16,8 +16,10 @@ description: >
 emits JSON on stdout (pretty-printed on a TTY, compact when piped; `listen`
 always emits NDJSON).
 
-- **Reuses a running TUI automatically:** if `s05` is already open on the same
-  store, commands talk over its mode-`0600` `control.sock` with no extra unlock.
+- **Reuses a running TUI or headless `listen` automatically:** if `s05` (TUI
+  or standalone `s05 listen`) is already open on the same store, commands talk
+  over its mode-`0600` `control.sock` with no extra unlock or `store.lock`
+  contention.
 - **Standalone unlock:** keyring stores unlock automatically; passphrase stores
   require `--password-file PATH` or `--password-stdin`. Never combine
   `--password-stdin` with `--text -` (both read stdin; use `--password-file`).
@@ -89,8 +91,25 @@ s05 send --chat "05..." --file /path/to/report.pdf --text "Attached"
 Key `send` fields: `ok`, `state` (`"sent"` confirms recipient-swarm storage),
 `unknown` (if `true`, do not retry), `libraryId`, `hash`, `sentAt`.
 
-### Wait for a reply (`listen`)
-Streams incoming messages arriving *after* `listen` starts as NDJSON. Always
+### Download an attachment (voice note, image, or file)
+```bash
+s05 download --message 73 --index 0 --out /abs/path/to/voice.mp4
+```
+
+Key `download` fields: `ok`, `messageId`, `index`, `path`, `error`. (`--index`
+defaults to `0`.)
+
+### React with an emoji
+```bash
+s05 react --chat "05..." --message 107 --emoji "🙌"
+s05 react --chat "05..." --message 107 --emoji "🙌" --remove
+```
+
+Key `react` fields: `ok`, `chat`, `messageId`, `emoji`, `remove`, `error`.
+
+### Wait for a reply or reaction (`listen`)
+Streams incoming messages (`"event": "message"`) and peer emoji reactions
+(`"event": "reaction"`) arriving *after* `listen` starts as NDJSON. Always
 bound it with `--once` and/or `--timeout SECS` so it cannot hang indefinitely.
 
 ```bash

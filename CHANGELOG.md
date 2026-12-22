@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Headless `control.sock` on `s05 listen`:** standalone `s05 listen` now binds the store's mode-`0600` `control.sock` while holding `store.lock`, allowing concurrent `list`, `read`, `send`, `download`, `react`, `whoami`, `devices`, `profile`, and secondary `listen` calls to share its warm `s05-client` session with zero lock contention or cold QUIC reconnects (draining in-flight requests cleanly on `--once` / `--timeout` exit).
+- **CLI attachment download (`s05 download`):** downloads and decrypts a received attachment (voice note, image, or file) by `--message ID` and `--index N` to `--out PATH` (standalone or over `control.sock`, refusing symlink and directory destinations).
+- **CLI emoji reactions (`s05 react`) & live reaction events in `s05 listen`:** adds `s05 react --chat TARGET --message ID --emoji EMOJI [--remove]` and emits incoming peer reactions (`"event": "reaction"`) alongside incoming messages (`"event": "message"`) in `s05 listen` (filtering self-reactions, historical reactions, and duplicate update snapshots).
+- **Agent Skill (`skills/s05/SKILL.md`):** bundled a reusable Agent Skill definition documenting `s05`'s headless JSON CLI, safety rules, and exit codes.
+
 ## [0.9.9] - 2026-12-04
 
 ### Added

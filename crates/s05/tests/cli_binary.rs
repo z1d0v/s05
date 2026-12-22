@@ -94,7 +94,10 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
     }
 
     // Dedicated help pages via both `<cmd> --help` and `help <cmd>`.
-    for cmd in ["list", "read", "send", "listen", "whoami", "create", "link"] {
+    for cmd in [
+        "list", "read", "send", "react", "download", "listen", "whoami", "devices", "profile",
+        "create", "link",
+    ] {
         for args in [vec![cmd, "--help"], vec!["help", cmd]] {
             let Ok(out) = Command::new(bin).args(&args).output() else {
                 panic!("failed to invoke {args:?}");
@@ -130,6 +133,14 @@ fn binary_help_theme_and_usage_errors_match_exit_codes() {
         vec!["list"],
         vec!["read", "--chat", &chat],
         vec!["send", "--chat", &chat, "--text", "hi"],
+        vec!["react", "--chat", &chat, "--message", "1", "--emoji", "👍"],
+        vec![
+            "download",
+            "--message",
+            "1",
+            "--out",
+            "/tmp/s05-missing.bin",
+        ],
         vec!["listen"],
         vec!["whoami"],
     ] {
@@ -503,27 +514,62 @@ fn cli_create_link_whoami_listen_password_stdin_and_permissions() {
     assert_eq!(conflict.status.code(), Some(2));
     let _ = std::fs::remove_file(&pw_file);
 
-    // 6. `listen --timeout 1` connects cleanly and exits 0 after timeout when
-    // the native `s05-client` helper binary is available.
+    // 6. Standalone `listen` exposes `control.sock` while holding `store.lock` so
+    // concurrent CLI commands (`whoami` without `--password-stdin`) succeed over it,
+    // then exits 0 after timeout and unlinks `control.sock`.
     if helper_binary_available(bin) {
-        let listen = spawn_with_stdin(
-            bin,
-            &[
+        let sock_path = store1.join("control.sock");
+        let Ok(mut child) = Command::new(bin)
+            .args([
                 "--store",
                 &s1,
                 "listen",
                 "--timeout",
-                "1",
+                "4",
                 "--password-stdin",
-            ],
-            "pass-one\n",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        else {
+            panic!("spawn listen");
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(b"pass-one\n");
+        }
+        let sock_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !sock_path.exists() && std::time::Instant::now() < sock_deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(sock_path.exists(), "listen did not bind control.sock");
+
+        // Concurrent `whoami` succeeds via `listen`'s `control.sock` with no password prompt.
+        let Ok(via_ctrl) = Command::new(bin).args(["--store", &s1, "whoami"]).output() else {
+            panic!("spawn whoami over listen control.sock");
+        };
+        assert!(
+            via_ctrl.status.success(),
+            "whoami over listen control.sock failed: {}",
+            String::from_utf8_lossy(&via_ctrl.stderr)
         );
+        let Ok(ctrl_val) = serde_json::from_slice::<serde_json::Value>(&via_ctrl.stdout) else {
+            panic!("whoami JSON");
+        };
+        assert_eq!(ctrl_val["ok"], true);
+        assert_eq!(ctrl_val["displayName"], "Ada");
+        assert_eq!(ctrl_val["mode"], "passphrase");
+
+        let Ok(listen) = child.wait_with_output() else {
+            panic!("wait listen");
+        };
         assert!(
             listen.status.success(),
             "listen failed: {}",
             String::from_utf8_lossy(&listen.stderr)
         );
         assert!(listen.stdout.is_empty());
+        assert!(!sock_path.exists(), "control.sock not unlinked on exit");
     }
 
     let _ = std::fs::remove_dir_all(&store1);

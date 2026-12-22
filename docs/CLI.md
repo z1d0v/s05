@@ -9,12 +9,13 @@ When `stdout` is a terminal, JSON is pretty-printed. When `stdout` is piped,
 JSON is emitted as compact single-line output (`listen` always emits one JSON
 object per line as NDJSON).
 
-## Running Alongside the TUI
+## Running Alongside the TUI or Standalone `listen`
 
-- If the interactive TUI is already open on the same store, `list`, `read`,
-  `send`, `listen`, `whoami`, `devices`, and `profile` connect through the
-  store's mode-`0600` `control.sock` automatically — including on
-  password-protected stores.
+- If the interactive TUI or a standalone `s05 listen` process is already open on
+  the same store, `list`, `read`, `send`, `listen`, `whoami`, `devices`, and
+  `profile` connect through the store's mode-`0600` `control.sock`
+  automatically — including on password-protected stores, with no `store.lock`
+  contention or cold QUIC reconnect.
 - If the TUI is closed, commands open the store directly:
   - **Keyring stores** unlock automatically via Secret Service.
   - **Passphrase stores** unlock with `--password-stdin` or `--password-file PATH`.
@@ -152,17 +153,59 @@ printf 'Line 1\nLine 2\n' | s05 [--store /abs/path] send --chat TARGET --text -
 }
 ```
 
+### `react`
+
+Add or remove an emoji reaction on a message by its `libraryId`.
+
+```bash
+s05 [--store /abs/path] react --chat TARGET --message ID --emoji EMOJI [--remove] [--password-stdin | --password-file PATH]
+```
+
+```json
+{
+  "ok": true,
+  "chat": "05...",
+  "messageId": 107,
+  "emoji": "🙌",
+  "remove": false,
+  "error": null
+}
+```
+
+### `download`
+
+Download and decrypt an attachment (voice note, image, or file) from a message
+to a local path (parent directory is created if needed; symlinks are refused).
+
+```bash
+s05 [--store /abs/path] download --message ID [--index N] --out PATH [--password-stdin | --password-file PATH]
+```
+
+```json
+{
+  "ok": true,
+  "messageId": 73,
+  "index": 0,
+  "path": "/abs/path/to/voice.mp4",
+  "error": null
+}
+```
+
 ### `listen`
 
-Stream incoming messages in real time as newline-delimited JSON (one compact
-JSON object per line). Only emits messages arriving after `listen` starts.
+Stream incoming messages (`"event": "message"`) and peer emoji reactions
+(`"event": "reaction"`) in real time as newline-delimited JSON (one compact
+JSON object per line). Only emits events arriving after `listen` starts. When
+running standalone, `listen` exposes `control.sock` so concurrent `s05`
+commands share its warm connection without `store.lock` contention.
 
 ```bash
 s05 [--store /abs/path] listen [--chat TARGET] [--once] [--timeout SECS] [--password-stdin | --password-file PATH]
 ```
 
 ```json
-{"ok":true,"chat":"05...","libraryId":44,"hash":"...","from":"05...","name":"Ada","text":"Ping","sentAt":1730000000000,"mine":false,"request":false,"files":[],"reply":null}
+{"ok":true,"event":"message","chat":"05...","libraryId":44,"hash":"...","from":"05...","name":"Ada","text":"Ping","sentAt":1730000000000,"mine":false,"request":false,"files":[],"reply":null}
+{"ok":true,"event":"reaction","chat":"05...","libraryId":44,"from":"05...","emoji":"🙌","sentAt":1730000001000,"reactions":[{"emoji":"🙌","from":"05...","sentAt":1730000001000}]}
 ```
 
 ### `whoami`

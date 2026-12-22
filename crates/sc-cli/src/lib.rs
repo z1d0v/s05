@@ -1,8 +1,13 @@
 //! Command-line parsing, `--version`, `--help`, `help [command]`, and exit
 //! codes (`0` success, `1` runtime/store failure, `2` usage error).
 
+pub mod banner;
 pub mod help;
 
+pub use banner::{
+    version_banner, version_banner_gutter, version_line, VERSION_BANNER_RIGHT_WIDTH,
+    VERSION_BANNER_ROWS,
+};
 pub use help::{command_help, general_help, LIST_HELP};
 
 /// Package version from Cargo metadata (single source of truth).
@@ -16,70 +21,6 @@ pub const SEND_USAGE: &str = "send needs --chat and --text";
 
 /// Standard usage error for empty message text (both `--text` and stdin).
 pub const EMPTY_TEXT_USAGE: &str = "Message text cannot be empty.";
-
-/// Exact `--version` output line (including trailing newline) for non-TTY / scripted callers.
-pub fn version_line() -> String {
-    format!("s05 v{VERSION}, unofficial terminal client for Session, developed by {DEVELOPER}\n")
-}
-
-/// Number of terminal rows occupied by the interactive `--version` lockup.
-pub const VERSION_BANNER_ROWS: u16 = 4;
-
-/// Display width of the longest right-hand text line in the interactive `--version` lockup.
-pub const VERSION_BANNER_RIGHT_WIDTH: usize = 38;
-
-fn version_banner_rows(color: bool) -> [String; 4] {
-    if !color {
-        return [
-            format!("s05 v{VERSION}"),
-            "Unofficial terminal client for Session".to_string(),
-            String::new(),
-            format!("by {DEVELOPER} · github.com/z1d0v/s05"),
-        ];
-    }
-    const RST: &str = "\x1b[0m";
-    const DIM: &str = "\x1b[38;2;110;118;129m";
-    const MID: &str = "\x1b[38;2;173;186;199m";
-    const INK: &str = "\x1b[1;38;2;242;244;247m";
-    const GRN: &str = "\x1b[1;38;2;0;247;130m";
-    [
-        format!("{INK}s05{RST} {GRN}v{VERSION}{RST}"),
-        format!("{MID}Unofficial terminal client for Session{RST}"),
-        String::new(),
-        format!("{DIM}by{RST} {MID}{DEVELOPER}{RST} {DIM}· github.com/z1d0v/s05{RST}"),
-    ]
-}
-
-/// Interactive terminal `--version` lockup with a 4-row 3-Hop Onion Zero hairline
-/// emblem on the left and clean editorial metadata on the right.
-pub fn version_banner(color: bool) -> String {
-    let rows = version_banner_rows(color);
-    if !color {
-        return format!(
-            "\n  ╭─────  ╮   {}\n  │ ╭─●─╮ │   {}\n  │   ──╯ │{}\n  ╰───────╯   {}\n\n",
-            rows[0], rows[1], rows[2], rows[3]
-        );
-    }
-    const RST: &str = "\x1b[0m";
-    const DIM: &str = "\x1b[38;2;110;118;129m";
-    const MID: &str = "\x1b[38;2;173;186;199m";
-    const GRN: &str = "\x1b[1;38;2;0;247;130m";
-    format!(
-        "\n  {DIM}╭─────  ╮{RST}   {}\n  {DIM}│ {MID}╭─{GRN}●{RST}{MID}─╮{DIM} │{RST}   {}\n  {DIM}│ {MID}  ──╯{DIM} │{RST}{}\n  {DIM}╰───────╯{RST}   {}\n\n",
-        rows[0], rows[1], rows[2], rows[3]
-    )
-}
-
-/// Right-hand editorial rows indented by `gutter_cols` spaces so a Kitty-capable
-/// terminal can paint the real 1:1 square `s05-logo.png` cleanly in the left slot.
-pub fn version_banner_gutter(gutter_cols: usize, color: bool) -> String {
-    let rows = version_banner_rows(color);
-    let pad = " ".repeat(gutter_cols);
-    format!(
-        "{pad}{}\n{pad}{}\n{}\n{pad}{}\n",
-        rows[0], rows[1], rows[2], rows[3]
-    )
-}
 
 const VALUE_FLAGS: &[&str] = &[
     "--store",
@@ -95,6 +36,10 @@ const VALUE_FLAGS: &[&str] = &[
     "--limit",
     "--since",
     "--timeout",
+    "--message",
+    "--index",
+    "--out",
+    "--emoji",
     "--password-file",
     "--phrase-file",
     "--phrase-fd",
@@ -112,11 +57,12 @@ const BOOL_FLAGS: &[&str] = &[
     "--password-stdin",
     "--show-phrase",
     "--remove-photo",
+    "--remove",
     "--unread",
 ];
 const COMMANDS: &[&str] = &[
-    "list", "read", "send", "listen", "whoami", "devices", "profile", "create", "link", "help",
-    "version",
+    "list", "read", "send", "react", "download", "listen", "whoami", "devices", "profile",
+    "create", "link", "help", "version",
 ];
 const MODES: &[&str] = &["passphrase", "keyring", "memory"];
 const THEMES: &[&str] = &[
@@ -157,6 +103,11 @@ pub struct CliDecision {
     pub limit: u32,
     pub since: Option<i64>,
     pub unread: bool,
+    pub message_id: Option<i64>,
+    pub attachment_index: usize,
+    pub out: String,
+    pub emoji: String,
+    pub remove_reaction: bool,
     pub once: bool,
     pub timeout_secs: Option<u64>,
     pub password_stdin: bool,
@@ -188,6 +139,11 @@ fn fail(message: impl Into<String>) -> CliDecision {
         limit: 50,
         since: None,
         unread: false,
+        message_id: None,
+        attachment_index: 0,
+        out: String::new(),
+        emoji: String::new(),
+        remove_reaction: false,
         once: false,
         timeout_secs: None,
         password_stdin: false,
@@ -220,6 +176,11 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
     let mut limit: u32 = 50;
     let mut since: Option<i64> = None;
     let mut timeout_secs: Option<u64> = None;
+    let mut message_id: Option<i64> = None;
+    let mut attachment_index: usize = 0;
+    let mut index_provided = false;
+    let mut out = String::new();
+    let mut emoji = String::new();
     let help_flag = args.iter().any(|&a| a == "--help" || a == "-h");
     let no_color = args.contains(&"--no-color");
     let dump = args.contains(&"--dump");
@@ -227,6 +188,7 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
     let password_stdin = args.contains(&"--password-stdin");
     let show_phrase = args.contains(&"--show-phrase");
     let remove_photo = args.contains(&"--remove-photo");
+    let remove_reaction = args.contains(&"--remove");
     let unread = args.contains(&"--unread");
 
     let mut index = 0;
@@ -273,6 +235,19 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
                     Ok(n) if n >= 1 => timeout_secs = Some(n),
                     _ => return fail("--timeout must be a positive number of seconds"),
                 },
+                "--message" => match value.parse::<i64>() {
+                    Ok(n) if n >= 1 => message_id = Some(n),
+                    _ => return fail("--message must be a positive message libraryId"),
+                },
+                "--index" => match value.parse::<usize>() {
+                    Ok(n) => {
+                        attachment_index = n;
+                        index_provided = true;
+                    }
+                    _ => return fail("--index must be a non-negative attachment index"),
+                },
+                "--out" => out = value.to_string(),
+                "--emoji" => emoji = value.to_string(),
                 _ => {}
             }
             continue;
@@ -291,214 +266,14 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
         index += 1;
     }
 
-    // Handle `help`, `help <cmd>`, `--help`, and `<cmd> --help`.
-    let is_help_cmd = commands.first().copied() == Some("help");
-    if help_flag || is_help_cmd {
-        let target = if is_help_cmd {
-            commands.get(1).copied().unwrap_or("")
-        } else if commands.len() == 1 {
-            commands[0]
-        } else {
-            ""
-        };
-        let message = if target.is_empty() || target == "help" || target == "version" {
-            general_help()
-        } else {
-            command_help(target).unwrap_or_else(general_help)
-        };
-        return CliDecision {
-            action: Action::Help,
-            exit_code: 0,
-            message,
-            command: target.to_string(),
-            theme,
-            color,
-            no_color,
-            links,
-            mode,
-            store,
-            chat,
-            text,
-            file,
-            name,
-            photo,
-            remove_photo,
-            limit,
-            since,
-            unread,
-            once,
-            timeout_secs,
-            password_stdin,
-            password_file,
-            phrase_file,
-            phrase_fd,
-            show_phrase,
-            dump,
-        };
-    }
-
-    if commands.len() > 1 {
-        return fail("Only one command can be used.");
-    }
-
-    let command = commands.first().copied().unwrap_or("");
-    let version = command == "version"
-        || args
-            .iter()
-            .any(|&a| a == "--version" || a == "-V" || a == "-v");
-    if version {
-        return CliDecision {
-            action: Action::Version,
-            exit_code: 0,
-            message: version_line(),
-            command: String::new(),
-            theme,
-            color,
-            no_color,
-            links,
-            mode,
-            store,
-            chat,
-            text,
-            file,
-            name,
-            photo,
-            remove_photo,
-            limit,
-            since,
-            unread,
-            once,
-            timeout_secs,
-            password_stdin,
-            password_file,
-            phrase_file,
-            phrase_fd,
-            show_phrase,
-            dump,
-        };
-    }
-
-    if password_stdin && !password_file.is_empty() {
-        return fail("cannot combine --password-stdin and --password-file");
-    }
-    if !phrase_file.is_empty() && command != "create" {
-        return fail("--phrase-file is only valid with create");
-    }
-    if phrase_fd.is_some() && command != "create" {
-        return fail("--phrase-fd is only valid with create");
-    }
-    if show_phrase && command != "create" {
-        return fail("--show-phrase is only valid with create");
-    }
-    let phrase_modes = usize::from(!phrase_file.is_empty())
-        + usize::from(phrase_fd.is_some())
-        + usize::from(show_phrase);
-    if phrase_modes > 1 {
-        return fail("cannot combine --phrase-file, --phrase-fd, and --show-phrase");
-    }
-    if !store.is_empty() && !std::path::Path::new(&store).is_absolute() {
-        return fail("The store path must be absolute.");
-    }
-    if !theme.is_empty() && !THEMES.contains(&theme.as_str()) {
-        return fail("invalid theme");
-    }
-    if !mode.is_empty() && !MODES.contains(&mode.as_str()) {
-        return fail("invalid mode");
-    }
-    if !COLORS.contains(&color.as_str()) {
-        return fail("invalid color");
-    }
-    if !LINKS.contains(&links.as_str()) {
-        return fail("invalid links");
-    }
-
-    if !file.is_empty() && command != "send" {
-        return fail("--file is only valid with send");
-    }
-    if (!photo.is_empty() || remove_photo) && command != "profile" {
-        return fail("--photo and --remove-photo are only valid with profile");
-    }
-    if !photo.is_empty() && remove_photo {
-        return fail("cannot combine --photo and --remove-photo");
-    }
-    if unread && command != "list" && command != "read" {
-        return fail("--unread is only valid with list or read");
-    }
-    if command == "read" && chat.is_empty() {
-        return fail("read needs --chat");
-    }
-    if command == "send" {
-        if chat.is_empty() || (!text_provided && file.is_empty()) {
-            return fail(SEND_USAGE);
-        }
-        if text_provided && text != "-" && text.trim().is_empty() {
-            return fail(EMPTY_TEXT_USAGE);
-        }
-        if text == "-" && password_stdin {
-            return fail("send cannot combine --text - with --password-stdin");
-        }
-    }
-    if command == "create" {
-        if name.trim().is_empty() {
-            return fail("create needs --name");
-        }
-        if mode == "memory" {
-            return fail("create requires --mode keyring or passphrase");
-        }
-        if mode == "passphrase" && !password_stdin && password_file.is_empty() {
-            return fail("create --mode passphrase requires --password-stdin or --password-file");
-        }
-    }
-    if command == "link" {
-        if mode == "memory" {
-            return fail("link requires --mode keyring or passphrase");
-        }
-        if mode == "passphrase" && !password_stdin && password_file.is_empty() {
-            return fail("link --mode passphrase requires --password-stdin or --password-file");
-        }
-    }
-
-    if !command.is_empty() {
-        return CliDecision {
-            action: Action::Command,
-            exit_code: 0,
-            message: String::new(),
-            command: command.to_string(),
-            theme,
-            color,
-            no_color,
-            links,
-            mode,
-            store,
-            chat,
-            text,
-            file,
-            name,
-            photo,
-            remove_photo,
-            limit,
-            since,
-            unread,
-            once,
-            timeout_secs,
-            password_stdin,
-            password_file,
-            phrase_file,
-            phrase_fd,
-            show_phrase,
-            dump,
-        };
-    }
-
-    let effective_no_color = no_color || color == "never";
-    CliDecision {
+    let mut decision = CliDecision {
         action: Action::Run,
         exit_code: 0,
         message: String::new(),
         command: String::new(),
         theme,
         color,
-        no_color: effective_no_color,
+        no_color,
         links,
         mode,
         store,
@@ -511,6 +286,11 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
         limit,
         since,
         unread,
+        message_id,
+        attachment_index,
+        out,
+        emoji,
+        remove_reaction,
         once,
         timeout_secs,
         password_stdin,
@@ -519,7 +299,156 @@ pub fn classify_argv<S: AsRef<str>>(argv: &[S]) -> CliDecision {
         phrase_fd,
         show_phrase,
         dump,
+    };
+
+    // Handle `help`, `help <cmd>`, `--help`, and `<cmd> --help`.
+    let is_help_cmd = commands.first().copied() == Some("help");
+    if help_flag || is_help_cmd {
+        let target = if is_help_cmd {
+            commands.get(1).copied().unwrap_or("")
+        } else if commands.len() == 1 {
+            commands[0]
+        } else {
+            ""
+        };
+        decision.action = Action::Help;
+        decision.command = target.to_string();
+        decision.message = if target.is_empty() || target == "help" || target == "version" {
+            general_help()
+        } else {
+            command_help(target).unwrap_or_else(general_help)
+        };
+        return decision;
     }
+
+    if commands.len() > 1 {
+        return fail("Only one command can be used.");
+    }
+
+    let command = commands.first().copied().unwrap_or("");
+    let version = command == "version"
+        || args
+            .iter()
+            .any(|&a| a == "--version" || a == "-V" || a == "-v");
+    if version {
+        decision.action = Action::Version;
+        decision.message = version_line();
+        return decision;
+    }
+
+    if decision.password_stdin && !decision.password_file.is_empty() {
+        return fail("cannot combine --password-stdin and --password-file");
+    }
+    if !decision.phrase_file.is_empty() && command != "create" {
+        return fail("--phrase-file is only valid with create");
+    }
+    if decision.phrase_fd.is_some() && command != "create" {
+        return fail("--phrase-fd is only valid with create");
+    }
+    if decision.show_phrase && command != "create" {
+        return fail("--show-phrase is only valid with create");
+    }
+    let phrase_modes = usize::from(!decision.phrase_file.is_empty())
+        + usize::from(decision.phrase_fd.is_some())
+        + usize::from(decision.show_phrase);
+    if phrase_modes > 1 {
+        return fail("cannot combine --phrase-file, --phrase-fd, and --show-phrase");
+    }
+    if !decision.store.is_empty() && !std::path::Path::new(&decision.store).is_absolute() {
+        return fail("The store path must be absolute.");
+    }
+    if !decision.theme.is_empty() && !THEMES.contains(&decision.theme.as_str()) {
+        return fail("invalid theme");
+    }
+    if !decision.mode.is_empty() && !MODES.contains(&decision.mode.as_str()) {
+        return fail("invalid mode");
+    }
+    if !COLORS.contains(&decision.color.as_str()) {
+        return fail("invalid color");
+    }
+    if !LINKS.contains(&decision.links.as_str()) {
+        return fail("invalid links");
+    }
+
+    if !decision.file.is_empty() && command != "send" {
+        return fail("--file is only valid with send");
+    }
+    if (!decision.photo.is_empty() || decision.remove_photo) && command != "profile" {
+        return fail("--photo and --remove-photo are only valid with profile");
+    }
+    if !decision.photo.is_empty() && decision.remove_photo {
+        return fail("cannot combine --photo and --remove-photo");
+    }
+    if decision.unread && command != "list" && command != "read" {
+        return fail("--unread is only valid with list or read");
+    }
+    if decision.message_id.is_some() && command != "download" && command != "react" {
+        return fail("--message is only valid with download or react");
+    }
+    if (index_provided || !decision.out.is_empty()) && command != "download" {
+        return fail("--index and --out are only valid with download");
+    }
+    if (!decision.emoji.is_empty() || decision.remove_reaction) && command != "react" {
+        return fail("--emoji and --remove are only valid with react");
+    }
+    if command == "download" && (decision.message_id.is_none() || decision.out.trim().is_empty()) {
+        return fail("download needs --message and --out");
+    }
+    if command == "react"
+        && (decision.chat.is_empty()
+            || decision.message_id.is_none()
+            || decision.emoji.trim().is_empty())
+    {
+        return fail("react needs --chat, --message, and --emoji");
+    }
+    if command == "read" && decision.chat.is_empty() {
+        return fail("read needs --chat");
+    }
+    if command == "send" {
+        if decision.chat.is_empty() || (!text_provided && decision.file.is_empty()) {
+            return fail(SEND_USAGE);
+        }
+        if text_provided && decision.text != "-" && decision.text.trim().is_empty() {
+            return fail(EMPTY_TEXT_USAGE);
+        }
+        if decision.text == "-" && decision.password_stdin {
+            return fail("send cannot combine --text - with --password-stdin");
+        }
+    }
+    if command == "create" {
+        if decision.name.trim().is_empty() {
+            return fail("create needs --name");
+        }
+        if decision.mode == "memory" {
+            return fail("create requires --mode keyring or passphrase");
+        }
+        if decision.mode == "passphrase"
+            && !decision.password_stdin
+            && decision.password_file.is_empty()
+        {
+            return fail("create --mode passphrase requires --password-stdin or --password-file");
+        }
+    }
+    if command == "link" {
+        if decision.mode == "memory" {
+            return fail("link requires --mode keyring or passphrase");
+        }
+        if decision.mode == "passphrase"
+            && !decision.password_stdin
+            && decision.password_file.is_empty()
+        {
+            return fail("link --mode passphrase requires --password-stdin or --password-file");
+        }
+    }
+
+    if !command.is_empty() {
+        decision.action = Action::Command;
+        decision.command = command.to_string();
+        return decision;
+    }
+
+    decision.no_color = decision.no_color || decision.color == "never";
+    decision
 }
 
 /// Strip at most one trailing newline (`\n` or `\r\n`) from stdin message text.
@@ -720,5 +649,76 @@ mod tests {
         assert_eq!(super::normalize_stdin_text("\n"), None);
         assert_eq!(super::normalize_stdin_text("\r\n"), None);
         assert_eq!(super::normalize_stdin_text("   \n"), None);
+    }
+
+    #[test]
+    fn parses_download_and_rejects_bad_download_flags() {
+        let ok = classify_argv(&["download", "--message", "73", "--out", "/tmp/voice.mp4"]);
+        assert_eq!(ok.action, Action::Command);
+        assert_eq!(ok.command, "download");
+        assert_eq!(ok.message_id, Some(73));
+        assert_eq!(ok.attachment_index, 0);
+        assert_eq!(ok.out, "/tmp/voice.mp4");
+
+        let idx = classify_argv(&[
+            "download",
+            "--message",
+            "73",
+            "--index",
+            "2",
+            "--out",
+            "/tmp/pic.png",
+        ]);
+        assert_eq!(idx.action, Action::Command);
+        assert_eq!(idx.attachment_index, 2);
+
+        let missing_out = classify_argv(&["download", "--message", "73"]);
+        assert_eq!(missing_out.action, Action::Error);
+        assert_eq!(missing_out.exit_code, 2);
+
+        let wrong_cmd = classify_argv(&["list", "--message", "73"]);
+        assert_eq!(wrong_cmd.action, Action::Error);
+        assert_eq!(wrong_cmd.exit_code, 2);
+    }
+
+    #[test]
+    fn parses_react_and_rejects_bad_react_flags() {
+        let chat = format!("05{}", "aa".repeat(32));
+        let ok = classify_argv(&[
+            "react",
+            "--chat",
+            &chat,
+            "--message",
+            "107",
+            "--emoji",
+            "🙌",
+        ]);
+        assert_eq!(ok.action, Action::Command);
+        assert_eq!(ok.command, "react");
+        assert_eq!(ok.chat, chat);
+        assert_eq!(ok.message_id, Some(107));
+        assert_eq!(ok.emoji, "🙌");
+        assert!(!ok.remove_reaction);
+
+        let rm = classify_argv(&[
+            "react",
+            "--chat",
+            &chat,
+            "--message",
+            "107",
+            "--emoji",
+            "🙌",
+            "--remove",
+        ]);
+        assert_eq!(rm.action, Action::Command);
+        assert!(rm.remove_reaction);
+
+        let missing_emoji = classify_argv(&["react", "--chat", &chat, "--message", "107"]);
+        assert_eq!(missing_emoji.action, Action::Error);
+        assert_eq!(missing_emoji.exit_code, 2);
+
+        let wrong_cmd = classify_argv(&["list", "--emoji", "👍"]);
+        assert_eq!(wrong_cmd.action, Action::Error);
+        assert_eq!(wrong_cmd.exit_code, 2);
     }
 }
