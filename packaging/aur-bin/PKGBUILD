@@ -18,8 +18,7 @@ provides=("${_pkgname}")
 conflicts=("${_pkgname}")
 options=('!debug')
 source=("${_pkgname}-v${pkgver}-x86_64-linux.tar.gz::${url}/releases/download/v${pkgver}/${_pkgname}-v${pkgver}-x86_64-linux.tar.gz")
-# Run `updpkgsums` after the v0.9.10 CI release publishes on GitHub.
-sha256sums=('SKIP')
+sha256sums=('25178f82e759388d8cf7bf7b365b4a9356429d54c98943373135eb59a075eac2')
 
 package() {
   cd "${srcdir}/${_pkgname}-${pkgver}"
