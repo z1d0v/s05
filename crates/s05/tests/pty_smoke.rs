@@ -113,7 +113,7 @@ import re
 plain = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", raw)
 assert rc == 0, f"expected exit 0, got {rc}"
 assert "Terminal with limited capabilities." in plain, "missing capability gate"
-assert "s05 v0.9.9" in plain, "missing welcome card"
+assert "s05 v0.9.10" in plain, "missing welcome card"
 assert "s05 / conversations" in plain, "expected startup workspace conversations view"
 assert "List: focused" not in plain, "confusing List: focused label must be gone"
 assert "Keyboard Shortcuts" in plain, "missing keyboard shortcuts overlay"

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.10] - 2026-12-22
 
 ### Added
 
@@ -120,6 +120,7 @@ Initial public release of `session-cli`, a keyboard-first terminal client and sc
 - **Headless JSON CLI:** `list`, `read`, `send`, real-time NDJSON `listen`, `whoami`, `create`, and `link` commands supporting Account IDs, Session Usernames (ONS), and `"Note to Self"`, with live TUI interoperability.
 - **Encrypted local storage & packaging:** encrypted local database with passphrase, Linux keyring, and memory-only modes, safe local unlinking, an atomic installer with rollback, desktop launcher entry, and Arch/AUR `PKGBUILD`.
 
+[0.9.10]: https://github.com/z1d0v/s05/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/z1d0v/s05/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/z1d0v/s05/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/z1d0v/s05/compare/v0.9.6...v0.9.7

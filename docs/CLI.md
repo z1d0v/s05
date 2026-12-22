@@ -243,7 +243,7 @@ s05 [--store /abs/path] devices [--password-stdin | --password-file PATH]
       "id": "...",
       "type": "c",
       "description": "workstation",
-      "version": "0.9.9",
+      "version": "0.9.10",
       "current": true,
       "state": "registered",
       "timestamp": 1730000000
